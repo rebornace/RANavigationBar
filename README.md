@@ -40,10 +40,8 @@ Swift Package Manager is the supported install for **both Objective-C and Swift*
 In Xcode: File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`.
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", branch: "main")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.2")
 ```
-
-The global appearance API below is on `main`. The `0.1.1` tag does not include it; switch the requirement to `from:` after the next tag.
 
 - Objective-C targets: link product `RANavigationBar`, then `#import <RANavigationBar/RANavigationBar.h>`
 - Swift targets: also link product `RANavigationBarSwift`
@@ -140,7 +138,7 @@ On iOS 26+, **On** uses bar `UIGlassEffect` + glass capsule bar buttons.
 
 ## Version
 
-**0.1.1** is the latest tag — see [CHANGELOG.md](CHANGELOG.md). Shared appearance is on `main` and is not in that tag. Install with Swift Package Manager.
+**0.1.2** is the latest release — see [CHANGELOG.md](CHANGELOG.md). Install with Swift Package Manager.
 
 ## Topics
 

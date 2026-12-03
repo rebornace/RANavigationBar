@@ -12,7 +12,7 @@
 6. CI — GitHub Actions 编译 package + demo，并 lint podspec
 7. 打 **0.1.0** tag — 可供 SPM 使用
 
-## 已完成（main，0.1.1 之后）
+## 已完成（0.1.2）
 
 1. 共享 `RANavigationBarAppearance` — 启动时设一次高度、Liquid Glass、颜色和标题样式
 2. 不再走 CocoaPods 发布（Trunk 自 2026-12-02 起只读）

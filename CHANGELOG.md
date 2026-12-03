@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 ### Added
 - `RANavigationBarAppearance.sharedAppearance` — set height, Liquid Glass, background, title, and tint once at launch. New navigation controllers copy the geometry; later global changes update stacks that have not assigned their own height or Liquid Glass mode

@@ -40,10 +40,8 @@ Package.swift
 Xcode：File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`。
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", branch: "main")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.2")
 ```
-
-下面的全局外观在 `main` 上。`0.1.1` tag 还没有这套 API；打出下一个 tag 后再改成 `from:`。
 
 - Objective-C target：链接 product `RANavigationBar`，然后 `#import <RANavigationBar/RANavigationBar.h>`
 - Swift target：再链接 product `RANavigationBarSwift`
@@ -140,7 +138,7 @@ iOS 26+ 下 **On** 使用栏 `UIGlassEffect` + 胶囊玻璃按钮。
 
 ## 版本
 
-**0.1.1** 是当前 tag，详见 [CHANGELOG.md](CHANGELOG.md)。全局外观在 `main` 上，不在这个 tag 里。安装方式是 Swift Package Manager。
+**0.1.2** 是当前版本，详见 [CHANGELOG.md](CHANGELOG.md)。安装方式是 Swift Package Manager。
 
 ## Topics
 
