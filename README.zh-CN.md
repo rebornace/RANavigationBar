@@ -105,6 +105,10 @@ iOS 26+ 下 **On** 使用栏 `UIGlassEffect` + 胶囊玻璃按钮。
 | 路线图 | [Docs/ROADMAP.md](Docs/ROADMAP.md) | [Docs/ROADMAP.zh-CN.md](Docs/ROADMAP.zh-CN.md) |
 | 示例 | [Examples/RANavigationBarDemo/README.md](Examples/RANavigationBarDemo/README.md) | [Examples/RANavigationBarDemo/README.zh-CN.md](Examples/RANavigationBarDemo/README.zh-CN.md) |
 
+## 版本
+
+**0.1.0** — 详见 [CHANGELOG.md](CHANGELOG.md)。GitHub tag 推送后即可按上文用 SPM/`pod` 安装；CocoaPods trunk 推送需另做发布。
+
 ## Topics
 
 `navigationbar` · `uinavigationbar` · `ios` · `uikit` · `liquid-glass` · `objective-c` · `swift` · `custom-navigation`

@@ -105,6 +105,10 @@ On iOS 26+, **On** uses bar `UIGlassEffect` + glass capsule bar buttons.
 | Roadmap | [Docs/ROADMAP.md](Docs/ROADMAP.md) | [Docs/ROADMAP.zh-CN.md](Docs/ROADMAP.zh-CN.md) |
 | Demo | [Examples/RANavigationBarDemo/README.md](Examples/RANavigationBarDemo/README.md) | [Examples/RANavigationBarDemo/README.zh-CN.md](Examples/RANavigationBarDemo/README.zh-CN.md) |
 
+## Version
+
+**0.1.0** — see [CHANGELOG.md](CHANGELOG.md). After the GitHub tag is pushed, install via SPM/`pod` as above. CocoaPods trunk push is a separate publish step.
+
 ## Topics
 
 `navigationbar` · `uinavigationbar` · `ios` · `uikit` · `liquid-glass` · `objective-c` · `swift` · `custom-navigation`

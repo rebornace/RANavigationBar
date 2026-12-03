@@ -2,15 +2,18 @@
 
 [English](ROADMAP.md) | [简体中文](ROADMAP.zh-CN.md)
 
-## Done
+## Done (0.1.0)
 
 1. Public API — height / style / Liquid Glass modes
 2. Core extract — proxy bar, `navigationItem` sync, scroll inset clamp, single fullscreen pop
 3. Liquid Glass Enabled — clear bar glass + glass capsule buttons (`UIButtonConfiguration`)
 4. Demo — `Examples/RANavigationBarDemo`
+5. Bundled back image — `RANavigationBarBack` asset (+ SF Symbol fallback)
+6. CI — GitHub Actions builds package + demo and lints the podspec
+7. Tag **0.1.0** — ready for SPM / CocoaPods consumption
 
-## Next
+## Later
 
-1. Optional bundled back image `RANavigationBarBack` (SF Symbol fallback already works)
-2. Tag **0.1.0** — SPM + CocoaPods publish
-3. CI — build package + demo on simulator
+1. CocoaPods trunk push (after GitHub `0.1.0` tag is public)
+2. Expanded demo scenes (immersive / own-chrome)
+3. Snapshot / UI tests for chrome height modes

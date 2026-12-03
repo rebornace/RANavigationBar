@@ -20,6 +20,9 @@ let package = Package(
         .target(
             name: "RANavigationBar",
             path: "Sources/RANavigationBar",
+            resources: [
+                .process("Resources")
+            ],
             publicHeadersPath: "include",
             cSettings: [
                 .headerSearchPath("include"),

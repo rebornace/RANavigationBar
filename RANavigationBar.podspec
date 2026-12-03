@@ -16,5 +16,8 @@ Pod::Spec.new do |s|
   s.source_files     = 'Sources/RANavigationBar/**/*.{h,m}'
   s.exclude_files    = 'Sources/RANavigationBar/include/module.modulemap'
   s.public_header_files = 'Sources/RANavigationBar/include/**/*.h'
+  s.resource_bundles = {
+    'RANavigationBar' => ['Sources/RANavigationBar/Resources/**/*']
+  }
   s.frameworks       = 'UIKit'
 end

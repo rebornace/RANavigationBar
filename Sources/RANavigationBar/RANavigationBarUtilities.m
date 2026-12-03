@@ -6,6 +6,44 @@
 #import "RANavigationBarUtilities.h"
 #import "RANavigationProxyBar.h"
 
+#if __has_include("resource_bundle_accessor.h")
+#import "resource_bundle_accessor.h"
+#define RANAV_HAS_SPM_RESOURCE_BUNDLE 1
+#endif
+
+static NSBundle *RANavigationBarAssetBundle(void)
+{
+#if RANAV_HAS_SPM_RESOURCE_BUNDLE
+    // SwiftPM may expose this as an NSBundle * symbol or a zero-arg function.
+    return SWIFTPM_MODULE_BUNDLE;
+#else
+    static NSBundle *bundle = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSBundle *classBundle = [NSBundle bundleForClass:[RANavigationProxyBar class]];
+        NSArray<NSString *> *names = @[
+            @"RANavigationBar_RANavigationBar",
+            @"RANavigationBar",
+        ];
+        for (NSString *name in names) {
+            NSURL *url = [classBundle URLForResource:name withExtension:@"bundle"];
+            if (!url) {
+                continue;
+            }
+            NSBundle *candidate = [NSBundle bundleWithURL:url];
+            if (candidate) {
+                bundle = candidate;
+                break;
+            }
+        }
+        if (!bundle) {
+            bundle = classBundle ?: [NSBundle mainBundle];
+        }
+    });
+    return bundle;
+#endif
+}
+
 CGFloat RANavigationBarStatusBarHeight(void)
 {
     CGFloat height = 0.0;
@@ -62,8 +100,17 @@ UIImage *RANavigationBarBackImage(void)
     static UIImage *image = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSBundle *libraryBundle = [NSBundle bundleForClass:[RANavigationProxyBar class]];
-        NSArray<NSBundle *> *bundles = @[ [NSBundle mainBundle], libraryBundle ];
+        NSMutableArray<NSBundle *> *bundles = [NSMutableArray array];
+        NSBundle *assetBundle = RANavigationBarAssetBundle();
+        if (assetBundle) {
+            [bundles addObject:assetBundle];
+        }
+        NSBundle *classBundle = [NSBundle bundleForClass:[RANavigationProxyBar class]];
+        if (classBundle && classBundle != assetBundle) {
+            [bundles addObject:classBundle];
+        }
+        [bundles addObject:[NSBundle mainBundle]];
+
         UIImage *bundled = nil;
         for (NSBundle *bundle in bundles) {
             bundled = [UIImage imageNamed:@"RANavigationBarBack"
