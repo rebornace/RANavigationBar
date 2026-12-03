@@ -14,8 +14,7 @@
 
 ## Done (0.1.2)
 
-1. Shared `RANavigationBarAppearance` — one launch-time setup for height, Liquid Glass, colors, and title style
-2. Drop CocoaPods as a publish channel (trunk is read-only as of 2 December 2026)
+1. Shared `RANavigationBarAppearance` — height, Liquid Glass, colors, and title style set once at launch
 
 ## Later
 

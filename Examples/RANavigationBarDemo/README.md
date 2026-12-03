@@ -10,9 +10,7 @@ Sample host for `RANavigationBar`.
 open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
 ```
 
-Uses the local Swift package at the repo root (`../../`). Shared scheme: **RANavigationBarDemo**.
-
-Launch applies `RANavigationBarAppearance.shared()`. The segmented controls then assign height and Liquid Glass on that one navigation stack, which stops following later global geometry changes.
+Scheme: **RANavigationBarDemo**. Uses the local package at the repo root.
 
 ## Try
 

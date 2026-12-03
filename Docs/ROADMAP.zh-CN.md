@@ -15,7 +15,6 @@
 ## 已完成（0.1.2）
 
 1. 共享 `RANavigationBarAppearance` — 启动时设一次高度、Liquid Glass、颜色和标题样式
-2. 不再走 CocoaPods 发布（Trunk 自 2026-12-02 起只读）
 
 ## 后续
 
