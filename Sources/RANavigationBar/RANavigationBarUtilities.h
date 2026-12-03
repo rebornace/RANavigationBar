@@ -18,7 +18,33 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Non-collapsible top padding for chrome layout (collapse floor).
+/// Prefer window `safeAreaInsets.top` over `statusBarFrame.height` — on iPhone Duo the status
+/// UI is a side island, so the status bar frame is not the top chrome inset.
 FOUNDATION_EXPORT CGFloat RANavigationBarStatusBarHeight(void);
+
+/// Same as `RANavigationBarStatusBarHeight`, but strips a Duo quirk: when the system
+/// navigation bar is hidden yet `window.safeAreaInsets.top` still includes the bar row
+/// (hidden bar parked at `y == -safeTop`), returns `safeTop - barHeight` (≈24 on Duo).
+FOUNDATION_EXPORT CGFloat RANavigationBarTopSafeInset(UIWindow * _Nullable window,
+                                                      UINavigationController * _Nullable navigationController);
+
+/// YES when the status chrome is a side island (iPhone Duo): `statusBarFrame` is a short
+/// full-width strip (height ≲ 8) rather than a top bar. Safe-area left/right stay 0.
+FOUNDATION_EXPORT BOOL RANavigationBarHasSideStatusChrome(UIWindow * _Nullable window);
+
+/// Largest trailing safe inset across the window scene (Duo side-status island width signal).
+/// Returns 0 when no asymmetric trailing island is present.
+FOUNDATION_EXPORT CGFloat RANavigationBarSideStatusTrailingSafeInset(UIWindow * _Nullable window);
+
+/// Leading/trailing padding for proxy-bar buttons.
+/// On Duo, trailing tracks live `safe.right + 16` when published; if side chrome is present but
+/// `safe.right` is 0 (time|wifi capsule), uses ~144+16 (≈ system Push trail). Trailing always
+/// safe+16 on side chrome (Duo open windows may be w>h but system still uses +16). Leading ≈36/24.
+FOUNDATION_EXPORT void RANavigationBarChromeHorizontalInsets(UIWindow * _Nullable window,
+                                                             CGFloat *leadingInset,
+                                                             CGFloat *trailingInset);
+
 FOUNDATION_EXPORT UIColor *RANavigationBarTextColor(void);
 FOUNDATION_EXPORT UIImage *RANavigationBarImageWithColor(UIColor *color);
 FOUNDATION_EXPORT UIImage *RANavigationBarBackImage(void);

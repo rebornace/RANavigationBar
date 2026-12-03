@@ -12,4 +12,6 @@
 
 @interface RANavigationController (RASharedAppearance)
 - (void)ra_noteSharedAppearanceChanged;
+/// Re-reads the scroll-collapse configuration for the page on top and attaches to its scroll view.
+- (void)ra_refreshMinimizationForViewController:(UIViewController *)viewController;
 @end

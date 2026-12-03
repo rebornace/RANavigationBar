@@ -10,7 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Height policy for the custom navigation chrome.
 typedef NS_ENUM(NSInteger, RANavigationHeightStrategy) {
-    /// Classic custom chrome: status-bar height + 44.
+    /// Classic custom chrome: top safe inset + 44.
     RANavigationHeightStrategyStatusPlus44 = 0,
     /// Follow the system navigation bar intrinsic height (incl. Liquid Glass geometry when active).
     RANavigationHeightStrategySystem,
@@ -27,6 +27,26 @@ typedef NS_ENUM(NSInteger, RANavigationLiquidGlassMode) {
     RANavigationLiquidGlassModeEnabled,
     /// Follow OS default for the current process / SDK.
     RANavigationLiquidGlassModeSystem,
+};
+
+/// Scroll-driven collapse of the navigation bar (mirrors UIKit's iOS 27 `UIBarMinimizationBehavior`).
+typedef NS_ENUM(NSInteger, RANavigationBarMinimizationBehavior) {
+    /// Per-page value only: follow the shared appearance. As the shared value it means Never.
+    RANavigationBarMinimizationBehaviorAutomatic = 0,
+    /// The bar never collapses.
+    RANavigationBarMinimizationBehaviorNever,
+    /// Collapses while scrolling down, comes back when scrolling up.
+    RANavigationBarMinimizationBehaviorOnScrollDown,
+    /// Collapses while scrolling up, comes back when scrolling down.
+    RANavigationBarMinimizationBehaviorOnScrollUp,
+};
+
+/// How a collapsed bar comes back.
+typedef NS_ENUM(NSInteger, RANavigationBarMinimizationRestoration) {
+    /// Comes back as soon as the user scrolls the other way.
+    RANavigationBarMinimizationRestorationAutomatic = 0,
+    /// Comes back only at the top of the content (`OnScrollDown` only).
+    RANavigationBarMinimizationRestorationAtScrollEdge,
 };
 
 /// Resolves content-row height (excluding status bar) for a strategy.

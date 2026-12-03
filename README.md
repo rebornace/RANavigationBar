@@ -9,7 +9,7 @@ UIKit navigation bar with configurable height, style, and optional Liquid Glass 
 iOS 13+. In Xcode: File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`.
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.3")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.4")
 ```
 
 - Objective-C: link `RANavigationBar`, then `@import RANavigationBar;`
@@ -66,11 +66,27 @@ One page:
 CGFloat top = [self ra_navigationChromeHeight];
 ```
 
+Collapse on scroll (like the iOS 27 system bar). Off by default; the page's main scroll view drives it:
+
+```objc
+appearance.minimizationBehavior = RANavigationBarMinimizationBehaviorOnScrollDown; // OnScrollUp / Never
+appearance.minimizationRestoration = RANavigationBarMinimizationRestorationAtScrollEdge; // Automatic
+self.ra_minimizationBehavior = RANavigationBarMinimizationBehaviorNever; // override per page
+```
+
+```swift
+appearance.minimization = .onScrollDown // .onScrollUp / .never
+appearance.restoration = .atScrollEdge // .automatic
+minimization = .never // per page, inside a view controller
+```
+
 ## Demo
 
 ```bash
 open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
 ```
+
+Includes collapse controls, a system `UINavigationBar` compare scene, and live chrome metrics (useful on iPhone Duo side-status layouts).
 
 [Changelog](CHANGELOG.md) · [Roadmap](Docs/ROADMAP.md)
 

@@ -70,6 +70,24 @@ static UIColor *RANavigationBarDefaultInkColor(void)
     [self ra_propagate];
 }
 
+- (void)setMinimizationBehavior:(RANavigationBarMinimizationBehavior)minimizationBehavior
+{
+    if (_minimizationBehavior == minimizationBehavior) {
+        return;
+    }
+    _minimizationBehavior = minimizationBehavior;
+    [self ra_propagate];
+}
+
+- (void)setMinimizationRestoration:(RANavigationBarMinimizationRestoration)minimizationRestoration
+{
+    if (_minimizationRestoration == minimizationRestoration) {
+        return;
+    }
+    _minimizationRestoration = minimizationRestoration;
+    [self ra_propagate];
+}
+
 - (void)setBackgroundColor:(UIColor *)backgroundColor
 {
     UIColor *color = backgroundColor ?: [UIColor whiteColor];

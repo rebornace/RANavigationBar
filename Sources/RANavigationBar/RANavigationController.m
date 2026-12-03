@@ -10,6 +10,7 @@
 #import "RANavigationController.h"
 #import "RANavigationBarAppearanceInternal.h"
 #import "RANavigationProxyBar.h"
+#import "RANavigationBarMinimizer.h"
 #import "UIViewController+RANavigationBar.h"
 #import "UIBarButtonItem+RANavigationBar.h"
 #import "UINavigationBarAppearance+RANavigationBar.h"
@@ -33,6 +34,8 @@
 static const void *kRAApplyingChromeLayoutKey = &kRAApplyingChromeLayoutKey;
 static const void *kRATempInteractivePopDisabledKey = &kRATempInteractivePopDisabledKey;
 static const void *kRADidAttachPopTargetKey = &kRADidAttachPopTargetKey;
+static const void *kRALastChromeSafeRightKey = &kRALastChromeSafeRightKey;
+static const void *kRAHingeInstalledKey = &kRAHingeInstalledKey;
 
 @interface UIViewController (RANavigationBarInternal)
 - (void)ra_setNavigationBar:(nullable RANavigationProxyBar *)bar;
@@ -120,6 +123,9 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 @interface RANavigationController ()
 @property (nonatomic, assign) BOOL ra_didCommonInit;
 @property (nonatomic, assign) BOOL ra_followsSharedAppearance;
+@property (nonatomic, assign) BOOL ra_suppressScrollOffsetCompensation;
+@property (nonatomic, assign) BOOL ra_minimizationLiveUpdate;
+@property (nonatomic, strong) RANavigationBarMinimizer *ra_minimizer;
 @property (nonatomic, strong) RANavigationPopGestureDelegateProxy *ra_popDelegateProxy;
 @property (nonatomic, weak) id<UINavigationControllerDelegate> ra_forwardingDelegate;
 #if !RANAV_HAS_FD_FULLSCREEN_POP
@@ -142,6 +148,54 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     _ra_liquidGlassMode = appearance.liquidGlassMode;
     [appearance ra_registerNavigationController:self];
     [super setDelegate:self];
+}
+
+- (RANavigationBarMinimizer *)ra_minimizer
+{
+    if (!_ra_minimizer) {
+        RANavigationBarMinimizer *minimizer = [[RANavigationBarMinimizer alloc] init];
+        __weak typeof(self) weakSelf = self;
+        minimizer.applyLayout = ^(UIViewController *vc, BOOL commitSafeArea) {
+            [weakSelf ra_applyMinimizedLayoutForViewController:vc commitSafeArea:commitSafeArea];
+        };
+        _ra_minimizer = minimizer;
+    }
+    return _ra_minimizer;
+}
+
+- (void)ra_refreshMinimizationForViewController:(UIViewController *)viewController
+{
+    if (viewController && viewController == self.topViewController) {
+        [self.ra_minimizer attachToViewController:viewController];
+    }
+}
+
+/// Re-lays out a page whose bar just collapsed or restored. The scroll offset is left alone so
+/// content keeps following the finger while the insets shrink. Safe-area is updated every frame
+/// (system-like); didLayout re-entry is blocked via suppress + applying flags so Duo stays stable.
+- (void)ra_applyMinimizedLayoutForViewController:(UIViewController *)vc
+                                  commitSafeArea:(BOOL)commitSafeArea
+{
+    if (!vc.isViewLoaded || [vc ra_ownsNavigationChrome]) {
+        return;
+    }
+    if ([objc_getAssociatedObject(vc, kRAApplyingChromeLayoutKey) boolValue]) {
+        return;
+    }
+    objc_setAssociatedObject(vc, kRAApplyingChromeLayoutKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    self.ra_suppressScrollOffsetCompensation = YES;
+    self.ra_minimizationLiveUpdate = !commitSafeArea;
+    // Always pin top safe area with the chrome so the list header tracks the bar (not only on
+    // finger-up). Horizontal page insets are intentionally untouched.
+    [self ra_pinProxySafeAreaTopOnlyOnViewController:vc];
+    [self ra_clampScrollViewTopInsetsToChromeForViewController:vc];
+    RANavigationProxyBar *bar = vc.ra_navigationBar;
+    if (bar && !bar.hidden) {
+        [bar ra_layoutInHostView:vc.view];
+    }
+    self.ra_minimizationLiveUpdate = NO;
+    self.ra_suppressScrollOffsetCompensation = NO;
+    objc_setAssociatedObject(vc, kRAApplyingChromeLayoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (void)ra_noteSharedAppearanceChanged
@@ -232,6 +286,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                                          allowScrollClamp:YES
                                            transitionSafe:NO];
     }
+    [self ra_refreshMinimizationForViewController:self.topViewController];
 }
 
 - (BOOL)respondsToSelector:(SEL)aSelector
@@ -261,6 +316,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     [self ra_enforceSystemNavigationBarHidden];
     [self ra_installSingleFullscreenPopGestureIfNeeded];
     [self ra_updateInteractivePopGestures];
+    [self ra_installHingeChromeRefreshIfNeeded];
 
     UIViewController *top = self.topViewController;
     if (top) {
@@ -269,6 +325,42 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                                               applyLayout:YES
                                          allowScrollClamp:YES
                                            transitionSafe:NO];
+    }
+}
+
+/// Duo fully-open / half-open: hinge posture can move the side status circle without a
+/// bounds change. Refresh proxy button pads + content safe area when the hinge updates.
+- (void)ra_installHingeChromeRefreshIfNeeded
+{
+    if (@available(iOS 27.1, *)) {
+        if ([objc_getAssociatedObject(self, kRAHingeInstalledKey) boolValue]) {
+            return;
+        }
+        objc_setAssociatedObject(self, kRAHingeInstalledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        __weak typeof(self) weakSelf = self;
+        UIHingeInteraction *interaction =
+            [[UIHingeInteraction alloc] initWithUpdateHandler:^(__unused UIHingeInteraction *hingeInteraction,
+                                                                __unused UIHingeInteractionUpdate *update) {
+                RANavigationController *strongSelf = weakSelf;
+                if (!strongSelf) {
+                    return;
+                }
+                UIViewController *top = strongSelf.topViewController;
+                if (!top.isViewLoaded) {
+                    return;
+                }
+                // Clear cached safe-right so didLayout / layoutInHost treat the island as changed.
+                objc_setAssociatedObject(top, kRALastChromeSafeRightKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                RANavigationProxyBar *bar = top.ra_navigationBar;
+                if (bar && !bar.hidden) {
+                    [bar setNeedsLayout];
+                    [bar ra_layoutInHostView:top.view];
+                }
+                [strongSelf ra_applyContentLayoutUnderBarForViewController:top
+                                                          allowScrollClamp:YES
+                                                       allowLayoutIfNeeded:NO];
+            }];
+        [self.view addInteraction:interaction];
     }
 }
 
@@ -350,6 +442,28 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     if (!vc || !vc.isViewLoaded || [vc ra_ownsNavigationChrome]) {
         return;
     }
+    // Skip while the minimizer is writing insets; otherwise layout ↔ inset fights and can hang.
+    if (self.ra_suppressScrollOffsetCompensation || self.ra_minimizationLiveUpdate) {
+        RANavigationProxyBar *bar = vc.ra_navigationBar;
+        if (bar && !bar.hidden) {
+            [bar ra_layoutInHostView:vc.view];
+        }
+        return;
+    }
+    static const void *kRALastChromeLayoutSizeKey = &kRALastChromeLayoutSizeKey;
+    CGSize boundsSize = vc.view.bounds.size;
+    NSValue *prior = objc_getAssociatedObject(vc, kRALastChromeLayoutSizeKey);
+    BOOL sizeChanged = !prior || !CGSizeEqualToSize(prior.CGSizeValue, boundsSize);
+    CGFloat safeRight = MAX(vc.view.safeAreaInsets.right, vc.view.window.safeAreaInsets.right);
+    NSNumber *priorRight = objc_getAssociatedObject(vc, kRALastChromeSafeRightKey);
+    BOOL safeChanged = !priorRight || fabs(priorRight.doubleValue - safeRight) > 0.5;
+    if (sizeChanged) {
+        objc_setAssociatedObject(vc, kRALastChromeLayoutSizeKey, [NSValue valueWithCGSize:boundsSize], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self ra_cancelHiddenSystemBarSafeAreaContributionIfNeeded];
+    }
+    if (safeChanged) {
+        objc_setAssociatedObject(vc, kRALastChromeSafeRightKey, @(safeRight), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     RANavigationProxyBar *bar = vc.ra_navigationBar;
     if (bar && !bar.hidden) {
         [bar ra_layoutInHostView:vc.view];
@@ -357,9 +471,14 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     if (self.transitionCoordinator.isInteractive || CGRectGetWidth(vc.view.bounds) < 1.0) {
         return;
     }
-    [self ra_applyContentLayoutUnderBarForViewController:vc
-                                        allowScrollClamp:YES
-                                     allowLayoutIfNeeded:NO];
+    // Rotation / fold: re-pin when size OR trailing safe inset changes (Duo hinge postures
+    // often keep the same bounds while the side-status circle safe inset jumps).
+    if (sizeChanged || safeChanged) {
+        [self ra_applyContentLayoutUnderBarForViewController:vc
+                                            allowScrollClamp:YES
+                                         allowLayoutIfNeeded:NO];
+    }
+    [self ra_refreshMinimizationForViewController:vc];
 }
 
 #pragma mark - System bar
@@ -377,6 +496,35 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     }
     if (self.navigationBar.userInteractionEnabled) {
         self.navigationBar.userInteractionEnabled = NO;
+    }
+    [self ra_cancelHiddenSystemBarSafeAreaContributionIfNeeded];
+}
+
+/// Duo keeps window.safeAreaInsets.top at the expanded chrome value even after the system
+/// bar is hidden (e.g. 82 = 24 floor + 58 row). Classic phones already shrink to the notch.
+/// A negative additional inset on the navigation controller cancels that ghost row so children
+/// see the real floor (~24) and our proxy chrome can match system 24+row geometry.
+- (void)ra_cancelHiddenSystemBarSafeAreaContributionIfNeeded
+{
+    if (!self.isViewLoaded || !self.view.window) {
+        return;
+    }
+    CGFloat safeTop = self.view.window.safeAreaInsets.top;
+    UINavigationBar *bar = self.navigationBar;
+    CGFloat barH = CGRectGetHeight(bar.bounds);
+    if (barH < 1.0) {
+        barH = CGRectGetHeight(bar.frame);
+    }
+    CGFloat parkedY = CGRectGetMinY(bar.frame);
+    BOOL duoGhost = self.isNavigationBarHidden &&
+        barH > 0.5 &&
+        fabs((-parkedY) - safeTop) < 1.5 &&
+        safeTop > barH + 1.0;
+    UIEdgeInsets insets = self.additionalSafeAreaInsets;
+    CGFloat needed = duoGhost ? -barH : 0.0;
+    if (fabs(insets.top - needed) > 0.5) {
+        insets.top = needed;
+        self.additionalSafeAreaInsets = insets;
     }
 }
 
@@ -512,6 +660,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                                                     allowScrollClamp:YES
                                                  allowLayoutIfNeeded:YES];
             }
+            [self ra_refreshMinimizationForViewController:activeVC];
         }];
     }
 
@@ -538,6 +687,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                                              allowLayoutIfNeeded:YES];
         }
     }
+    [self ra_refreshMinimizationForViewController:viewController];
     id<UINavigationControllerDelegate> external = self.ra_forwardingDelegate;
     if (external && [external respondsToSelector:_cmd]) {
         [external navigationController:navigationController didShowViewController:viewController animated:animated];
@@ -690,24 +840,43 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
         return NO;
     }
     UIEdgeInsets insets = vc.additionalSafeAreaInsets;
-    CGFloat status = RANavigationBarStatusBarHeight();
+    // System top safe inset (window), not statusBarFrame — Duo's status island is on the side.
+    // TopSafeInset also strips Duo's hidden-bar contribution still present in safeTop.
+    CGFloat topInset = RANavigationBarTopSafeInset(vc.view.window, self);
+    if (topInset < 0.5) {
+        topInset = RANavigationBarStatusBarHeight();
+    }
     CGFloat targetTop = [vc ra_navigationChromeHeight];
     if (targetTop < 1.0) {
-        targetTop = status + 44.0;
+        targetTop = topInset + 44.0;
     }
     CGFloat reported = vc.view.safeAreaInsets.top;
     CGFloat baseTop;
     if (reported < 0.5) {
-        baseTop = status;
+        baseTop = topInset;
     } else {
+        // Strip our own additional inset to recover the inherited system/parent floor.
         baseTop = reported - insets.top;
-        if (baseTop < 1.0 || baseTop > status + 80.0) {
-            baseTop = status;
+        if (baseTop < 0.0 || fabs(baseTop - topInset) > 80.0) {
+            baseTop = topInset;
         }
     }
+    // May be negative on Duo: inherited safe top stays ~82 with a hidden system bar, while
+    // our chrome floor is ~24. Negative additional insets shrink the VC back to chrome height.
     CGFloat needed = targetTop - baseTop;
+    BOOL changed = NO;
     if (fabs(insets.top - needed) > 0.5) {
         insets.top = needed;
+        changed = YES;
+    }
+    // Duo side-status circle: when the island reports a trailing window safe inset
+    // (time-above-wifi etc.), keep it so scroll content clears the circle — same as
+    // system UINavigationController. Clear any previously injected right adjustment.
+    if (fabs(insets.right) > 0.5) {
+        insets.right = 0.0;
+        changed = YES;
+    }
+    if (changed) {
         vc.additionalSafeAreaInsets = insets;
         return YES;
     }
@@ -795,35 +964,94 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
             BOOL tooLittle = (adjustedTop < desiredTopInset - 0.5);
             BOOL neverMismatch = (fabs(inset.top - desiredTopInset) > 0.5 &&
                                   scroll.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever);
-            if (!tooMuch && !tooLittle && !neverMismatch) {
+            // Horizontal contentInset makes lists sideways-scrollable. Clear leftovers only;
+            // Duo island clearance for cells uses insetsContentViewsToSafeArea / view safe area.
+            BOOL staleHorizontalInset = fabs(inset.left) > 0.5 || fabs(inset.right) > 0.5;
+            if (!tooMuch && !tooLittle && !neverMismatch && !staleHorizontalInset) {
+                scroll.alwaysBounceHorizontal = NO;
+                if (fabs(scroll.contentOffset.x) > 0.5) {
+                    scroll.contentOffset = CGPointMake(0, scroll.contentOffset.y);
+                }
+                // Undo any trailing-constraint narrowing from earlier builds.
+                [self ra_restoreScrollViewFullWidthIfNeeded:scroll onViewController:vc];
                 continue;
             }
             CGFloat oldAdjustedTop = adjustedTop;
             BOOL wasNearTop = (scroll.contentOffset.y <= -oldAdjustedTop + 2.0);
             scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+            // Full-width rows: Duo's trailing safe inset is for the side status chrome, not a
+            // full-height content column. Insetting content views left a empty gutter and
+            // combined badly with earlier horizontal contentInset (sideways scrolling).
+            if ([scroll isKindOfClass:[UITableView class]]) {
+                ((UITableView *)scroll).insetsContentViewsToSafeArea = NO;
+            }
             inset = scroll.contentInset;
+            BOOL insetChanged = NO;
             if (fabs(inset.top - desiredTopInset) > 0.5) {
                 inset.top = desiredTopInset;
+                insetChanged = YES;
+            }
+            if (fabs(inset.left) > 0.5) {
+                inset.left = 0.0;
+                insetChanged = YES;
+            }
+            if (fabs(inset.right) > 0.5) {
+                inset.right = 0.0;
+                insetChanged = YES;
+            }
+            if (insetChanged) {
                 scroll.contentInset = inset;
             }
+            scroll.alwaysBounceHorizontal = NO;
+            if (fabs(scroll.contentOffset.x) > 0.5) {
+                scroll.contentOffset = CGPointMake(0, scroll.contentOffset.y);
+            }
+            [self ra_restoreScrollViewFullWidthIfNeeded:scroll onViewController:vc];
             UIEdgeInsets indicator = scroll.verticalScrollIndicatorInsets;
-            if (fabs(indicator.top - desiredTopInset) > 0.5) {
+            if (fabs(indicator.top - desiredTopInset) > 0.5 || fabs(indicator.right) > 0.5 || fabs(indicator.left) > 0.5) {
                 indicator.top = desiredTopInset;
+                indicator.left = 0.0;
+                indicator.right = 0.0;
                 scroll.verticalScrollIndicatorInsets = indicator;
+            }
+            if (self.ra_suppressScrollOffsetCompensation) {
+                continue;
             }
             CGFloat newAdjustedTop = scroll.adjustedContentInset.top;
             CGFloat delta = newAdjustedTop - oldAdjustedTop;
             if (fabs(delta) > 0.5) {
-                scroll.contentOffset = CGPointMake(scroll.contentOffset.x, scroll.contentOffset.y - delta);
+                scroll.contentOffset = CGPointMake(0, scroll.contentOffset.y - delta);
             }
             if (wasNearTop) {
                 CGFloat pinned = -desiredTopInset;
                 if (fabs(scroll.contentOffset.y - pinned) > 0.5) {
-                    scroll.contentOffset = CGPointMake(scroll.contentOffset.x, pinned);
+                    scroll.contentOffset = CGPointMake(0, pinned);
                 }
             }
         }
     }];
+}
+
+/// Reset leading/trailing edge constraints that an older build may have shifted for Duo.
+- (void)ra_restoreScrollViewFullWidthIfNeeded:(UIScrollView *)scroll onViewController:(UIViewController *)vc
+{
+    if (!scroll || !vc.isViewLoaded) {
+        return;
+    }
+    for (NSLayoutConstraint *c in vc.view.constraints) {
+        if (c.firstItem != scroll && c.secondItem != scroll) {
+            continue;
+        }
+        if ((c.firstAttribute == NSLayoutAttributeTrailing && c.secondAttribute == NSLayoutAttributeTrailing) ||
+            (c.firstAttribute == NSLayoutAttributeLeading && c.secondAttribute == NSLayoutAttributeLeading)) {
+            if ((c.firstItem == scroll && c.secondItem == vc.view) ||
+                (c.firstItem == vc.view && c.secondItem == scroll)) {
+                if (fabs(c.constant) > 0.5) {
+                    c.constant = 0.0;
+                }
+            }
+        }
+    }
 }
 
 #pragma mark - Back items

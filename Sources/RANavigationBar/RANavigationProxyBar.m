@@ -47,6 +47,8 @@ static const void *kRAProxyObservedItemBoxKey = &kRAProxyObservedItemBoxKey;
 @property (nonatomic, weak) UINavigationItem *hostedNavigationItem;
 @property (nonatomic, weak) UIViewController *boundViewController;
 @property (nonatomic, weak) UINavigationController *boundNavigationController;
+@property (nonatomic, assign) CGFloat ra_lastAppliedTrailingSafe;
+@property (nonatomic, assign) CGFloat ra_lastAppliedLeadingSafe;
 @property (nonatomic, weak) id lastBackTarget;
 @property (nonatomic, assign) SEL lastBackAction;
 @property (nonatomic, assign) BOOL lastCanGoBack;
@@ -176,6 +178,23 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     return [self ra_resolvedStatusBarHeight] + [self ra_resolvedContentRowHeight];
 }
 
+- (CGFloat)maxMinimizedAmount
+{
+    return [self ra_resolvedContentRowHeight];
+}
+
+- (void)setMinimizedAmount:(CGFloat)minimizedAmount
+{
+    CGFloat maxAmount = self.maxMinimizedAmount;
+    CGFloat clamped = MAX(0.0, MIN(minimizedAmount, maxAmount));
+    if (fabs(_minimizedAmount - clamped) < 0.01) {
+        return;
+    }
+    _minimizedAmount = clamped;
+    self.alpha = maxAmount > 0.0 ? 1.0 - clamped / maxAmount : 1.0;
+    [self ra_relayoutIfHosted];
+}
+
 - (void)ra_setBarBackgroundColor:(UIColor *)color
 {
     self.solidBackgroundColor = color ?: [UIColor whiteColor];
@@ -301,15 +320,47 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
                                      inContainer:self.rightContainer
                                         trailing:YES];
 
-    self.leftContainer.frame = CGRectMake(kRAProxySideInset, 0, leftWidth, [self ra_resolvedContentRowHeight]);
-    self.rightContainer.frame = CGRectMake(rowWidth - rightWidth - kRAProxySideInset,
+    UIWindow *window = self.window ?: self.boundNavigationController.view.window;
+    // Duo island width varies by fold posture (corner vs edge). Track live safe.right + margin.
+    CGFloat leadingPad = kRAProxySideInset;
+    CGFloat trailingPad = kRAProxySideInset;
+    RANavigationBarChromeHorizontalInsets(window, &leadingPad, &trailingPad);
+    UIEdgeInsets hostSafe = self.superview ? self.superview.safeAreaInsets : UIEdgeInsetsZero;
+    CGFloat trailingSafe = MAX(RANavigationBarSideStatusTrailingSafeInset(window), hostSafe.right);
+    CGFloat leadingSafe = MAX(window.safeAreaInsets.left, hostSafe.left);
+    BOOL sideChrome = RANavigationBarHasSideStatusChrome(window) || (trailingSafe >= 40.0);
+    leadingPad = MAX(leadingPad, leadingSafe);
+    if (sideChrome) {
+        CGFloat effectiveTrail = trailingSafe;
+        // Unreported safe.right (time|wifi): never undercut the shared fallback (≈144+16).
+        // Preferring a smaller last-published width left Push under the wider capsule.
+        const CGFloat kDuoUnreportedIsland = 144.0;
+        if (effectiveTrail < 40.0) {
+            CGFloat sticky = self.ra_lastAppliedTrailingSafe >= 40.0
+                ? self.ra_lastAppliedTrailingSafe
+                : 0.0;
+            effectiveTrail = MAX(sticky, kDuoUnreportedIsland);
+        }
+        // Always +16 for side chrome — Duo open/half-open windows are often w>h but system
+        // UINavigationBar still uses safe.right+16 (not the landscape +4 shortcut).
+        trailingPad = MAX(trailingPad, effectiveTrail + kRAProxySideInset);
+    } else {
+        trailingPad = MAX(trailingPad, trailingSafe);
+    }
+    if (trailingSafe >= 40.0) {
+        self.ra_lastAppliedTrailingSafe = trailingSafe;
+    }
+    self.ra_lastAppliedLeadingSafe = leadingSafe;
+
+    self.leftContainer.frame = CGRectMake(leadingPad, 0, leftWidth, [self ra_resolvedContentRowHeight]);
+    self.rightContainer.frame = CGRectMake(rowWidth - rightWidth - trailingPad,
                                            0,
                                            rightWidth,
                                            [self ra_resolvedContentRowHeight]);
 
     // 系统 UINavigationBar：左右取较大一侧作对称边距 → 标题始终相对屏幕居中。
-    CGFloat leftOccupied = kRAProxySideInset + leftWidth;
-    CGFloat rightOccupied = kRAProxySideInset + rightWidth;
+    CGFloat leftOccupied = leadingPad + leftWidth;
+    CGFloat rightOccupied = trailingPad + rightWidth;
     CGFloat titleMargin = MAX(leftOccupied, rightOccupied);
     CGFloat titleWidth = MAX(0, rowWidth - titleMargin * 2.0);
     CGFloat titleX = titleMargin;
@@ -346,6 +397,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     [self.contentRow bringSubviewToFront:self.leftContainer];
     [self.contentRow bringSubviewToFront:self.rightContainer];
 }
+
 
 - (CGFloat)ra_layoutButtons:(NSArray<UIView *> *)buttons
                  inContainer:(UIView *)container
@@ -502,7 +554,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     if (width < 1.0) {
         width = UIScreen.mainScreen.bounds.size.width;
     }
-    CGRect targetFrame = CGRectMake(0, 0, width, self.barHeight);
+    CGRect targetFrame = CGRectMake(0, -_minimizedAmount, width, self.barHeight);
     BOOL frameChanged = !CGRectEqualToRect(self.frame, targetFrame);
     if (frameChanged) {
         self.frame = targetFrame;
@@ -514,9 +566,24 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     } else if (hostView.subviews.lastObject != self) {
         [hostView bringSubviewToFront:self];
     }
-    if (frameChanged) {
+    // Always relayout button pads: Duo fold (fully/half open) can change trailing safe
+    // inset without changing the bar frame, which used to leave Push under the side circle.
+    UIEdgeInsets hostSafe = hostView.safeAreaInsets;
+    UIEdgeInsets winSafe = (self.window ?: hostView.window).safeAreaInsets;
+    CGFloat trailingSafe = MAX(hostSafe.right, winSafe.right);
+    CGFloat leadingSafe = MAX(hostSafe.left, winSafe.left);
+    BOOL safeChanged = fabs(trailingSafe - self.ra_lastAppliedTrailingSafe) > 0.5 ||
+                       fabs(leadingSafe - self.ra_lastAppliedLeadingSafe) > 0.5;
+    if (frameChanged || safeChanged) {
         [self setNeedsLayout];
+        [self layoutIfNeeded];
     }
+}
+
+- (void)safeAreaInsetsDidChange
+{
+    [super safeAreaInsetsDidChange];
+    [self setNeedsLayout];
 }
 
 - (void)ra_layoutInNavigationView:(UIView *)navView
@@ -528,7 +595,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     if (width < 1.0) {
         width = UIScreen.mainScreen.bounds.size.width;
     }
-    CGRect targetFrame = CGRectMake(0, 0, width, self.barHeight);
+    CGRect targetFrame = CGRectMake(0, -_minimizedAmount, width, self.barHeight);
     BOOL frameChanged = !CGRectEqualToRect(self.frame, targetFrame);
     if (frameChanged) {
         self.frame = targetFrame;
@@ -1069,19 +1136,26 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
 
 - (CGFloat)ra_resolvedStatusBarHeight
 {
-    CGFloat height = 0.0;
-    if (@available(iOS 13.0, *)) {
-        UIWindow *window = self.window;
-        if (window) {
-            height = CGRectGetHeight(window.windowScene.statusBarManager.statusBarFrame);
-            if (height < 1.0) {
-                height = window.safeAreaInsets.top;
+    // Prefer top safe inset (not statusBarFrame). On Duo, window.safeTop is often 0 while
+    // the system bar still sits at y≈24 — TopSafeInset handles that via side-status floor.
+    UIWindow *window = self.window;
+    if (!window) {
+        for (UIView *view = self.superview; view; view = view.superview) {
+            if (view.window) {
+                window = view.window;
+                break;
             }
         }
     }
-    if (height < 1.0) {
-        height = RANavigationBarStatusBarHeight();
+    if (!window) {
+        window = self.boundNavigationController.view.window;
     }
+    if (window) {
+        // Always consult TopSafeInset when we have a window. Duo must not fall through to
+        // the ~2pt statusBarFrame strip (that path used to report statusFloor=2 vs system 24).
+        return RANavigationBarTopSafeInset(window, self.boundNavigationController);
+    }
+    CGFloat height = RANavigationBarStatusBarHeight();
     return height > 0.0 ? height : 20.0;
 }
 

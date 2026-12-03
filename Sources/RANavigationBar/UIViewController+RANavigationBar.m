@@ -10,7 +10,7 @@
 #import "UINavigationBarAppearance+RANavigationBar.h"
 #import "RANavigationBarUtilities.h"
 #import "RANavigationBarMode.h"
-#import "RANavigationBarAppearance.h"
+#import "RANavigationBarAppearanceInternal.h"
 
 #import <objc/runtime.h>
 
@@ -28,6 +28,8 @@
 
 static const void *kRAViewControllerNavigationBarKey = &kRAViewControllerNavigationBarKey;
 static const void *kRAInteractivePopDisabledKey = &kRAInteractivePopDisabledKey;
+static const void *kRAMinimizationBehaviorKey = &kRAMinimizationBehaviorKey;
+static const void *kRAMinimizationRestorationKey = &kRAMinimizationRestorationKey;
 
 static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 {
@@ -40,6 +42,7 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 }
 
 @interface UIViewController (RANavigationBarInternal)
+- (void)ra_minimizationConfigurationDidChange;
 - (void)ra_setNavigationBar:(nullable RANavigationProxyBar *)bar;
 - (void)ra_applyNavigationBarButtonTitleStyle;
 @end
@@ -79,6 +82,36 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
     return [objc_getAssociatedObject(self, kRAInteractivePopDisabledKey) boolValue];
 }
 
+- (void)setRa_minimizationBehavior:(RANavigationBarMinimizationBehavior)behavior
+{
+    objc_setAssociatedObject(self, kRAMinimizationBehaviorKey, @(behavior), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self ra_minimizationConfigurationDidChange];
+}
+
+- (RANavigationBarMinimizationBehavior)ra_minimizationBehavior
+{
+    return (RANavigationBarMinimizationBehavior)[objc_getAssociatedObject(self, kRAMinimizationBehaviorKey) integerValue];
+}
+
+- (void)setRa_minimizationRestoration:(RANavigationBarMinimizationRestoration)restoration
+{
+    objc_setAssociatedObject(self, kRAMinimizationRestorationKey, @(restoration), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self ra_minimizationConfigurationDidChange];
+}
+
+- (RANavigationBarMinimizationRestoration)ra_minimizationRestoration
+{
+    return (RANavigationBarMinimizationRestoration)[objc_getAssociatedObject(self, kRAMinimizationRestorationKey) integerValue];
+}
+
+- (void)ra_minimizationConfigurationDidChange
+{
+    UINavigationController *nav = self.navigationController;
+    if ([nav isKindOfClass:[RANavigationController class]] && nav.topViewController == self) {
+        [(RANavigationController *)nav ra_refreshMinimizationForViewController:self];
+    }
+}
+
 - (BOOL)ra_prefersImmersiveNavigationBar
 {
     return NO;
@@ -93,7 +126,7 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 {
     RANavigationProxyBar *bar = self.ra_navigationBar;
     if (bar && !bar.hidden && bar.superview) {
-        return bar.barHeight;
+        return bar.barHeight - bar.minimizedAmount;
     }
     CGFloat status = RANavigationBarStatusBarHeight();
     UINavigationController *nav = self.navigationController;

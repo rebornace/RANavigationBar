@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4
+
+### Added
+- Collapse on scroll: `minimizationBehavior` / `minimizationRestoration` on `RANavigationBarAppearance`, `ra_minimizationBehavior` / `ra_minimizationRestoration` per page (Swift: `minimization`, `restoration`). The bar follows the finger while collapsing, comes back with a short animation, and the safe area and scroll insets shrink with it. Off by default
+- Demo: system `UINavigationBar` compare scene and live chrome metrics (status frame vs safe area)
+
+### Fixed
+- iPhone Duo / side-status chrome: trailing bar buttons track live `safe.right + 16` so spacing matches the system bar across fold postures. When `safe.right` is unreported (portrait time|wifi capsule), use a ~144pt island fallback instead of over-padding into the title
+- Duo open/half-open windows that report landscape aspect (`w > h`) still use trailing `+16` (same as system), not the old `+4` shortcut
+- Collapse no longer freezes mid-drag; top safe area stays pinned while the bar moves
+- List content stays full-bleed (no horizontal inset / sideways scroll) while bar buttons clear the side island
+
 ## 0.1.3
 
 ### Changed

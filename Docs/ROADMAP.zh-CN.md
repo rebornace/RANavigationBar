@@ -16,6 +16,11 @@
 
 1. 共享 `RANavigationBarAppearance` — 启动时设一次高度、Liquid Glass、颜色和标题样式
 
+## 已完成（0.1.4）
+
+1. 滚动收起，对标 iOS 27 系统导航栏
+2. Duo / 侧边状态岛：右侧按钮边距在各折叠姿态下对齐系统栏
+
 ## 后续
 
 1. 扩展示例（沉浸 / own-chrome）

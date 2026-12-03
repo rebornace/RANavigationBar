@@ -7,6 +7,8 @@ final class DemoRootViewController: UIViewController {
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private let liquidControl = UISegmentedControl(items: ["Off", "On", "System"])
     private let heightControl = UISegmentedControl(items: ["Status+44", "System", "Custom 60"])
+    private let minimizeControl = UISegmentedControl(items: ["Never", "Scroll down", "Scroll up"])
+    private let metricsLabel = DemoChromeMetrics.makeLabel()
 
     private var rows: [String] {
         (1...40).map { "Row \($0) — scroll under the chrome" }
@@ -17,6 +19,12 @@ final class DemoRootViewController: UIViewController {
         title = "RANavigationBar"
         view.backgroundColor = .systemBackground
 
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            title: "System",
+            style: .plain,
+            target: self,
+            action: #selector(openSystemCompare)
+        )
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             title: "Push",
             style: .plain,
@@ -41,19 +49,26 @@ final class DemoRootViewController: UIViewController {
         if let nav = navigationController as? RANavigationController {
             nav.ra_handleViewControllerDidLayoutSubviews(self)
         }
+        refreshMetrics()
     }
+
 
     private func configureControls() {
         liquidControl.selectedSegmentIndex = 0
         heightControl.selectedSegmentIndex = 0
         liquidControl.addTarget(self, action: #selector(modesChanged), for: .valueChanged)
         heightControl.addTarget(self, action: #selector(modesChanged), for: .valueChanged)
+        minimizeControl.selectedSegmentIndex = 0
+        minimizeControl.addTarget(self, action: #selector(minimizeChanged), for: .valueChanged)
 
         let stack = UIStackView(arrangedSubviews: [
             label("Liquid Glass"),
             liquidControl,
             label("Height"),
-            heightControl
+            heightControl,
+            label("Collapse on scroll"),
+            minimizeControl,
+            metricsLabel
         ])
         stack.axis = .vertical
         stack.spacing = 8
@@ -132,6 +147,26 @@ final class DemoRootViewController: UIViewController {
         tableView.reloadData()
     }
 
+    @objc private func minimizeChanged() {
+        switch minimizeControl.selectedSegmentIndex {
+        case 1: minimization = .onScrollDown
+        case 2: minimization = .onScrollUp
+        default: minimization = .never
+        }
+        refreshMetrics()
+    }
+
+    private func refreshMetrics() {
+        let bar = ra_navigationBar
+        metricsLabel.text = DemoChromeMetrics.text(
+            for: self,
+            scrollView: tableView,
+            proxyBarFrame: bar?.frame,
+            chromeHeight: navigationChromeHeight
+        )
+        // Avoid resizing the header every layout pass (can feedback on Duo rotation).
+    }
+
     private func summaryTitle(nav: RANavigationController) -> String {
         let liquid: String
         switch nav.liquidGlassMode {
@@ -151,6 +186,13 @@ final class DemoRootViewController: UIViewController {
     @objc private func pushDetail() {
         let detail = DemoDetailViewController()
         navigationController?.pushViewController(detail, animated: true)
+    }
+
+    @objc private func openSystemCompare() {
+        let root = DemoSystemCompareViewController()
+        let nav = UINavigationController(rootViewController: root)
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
     }
 }
 

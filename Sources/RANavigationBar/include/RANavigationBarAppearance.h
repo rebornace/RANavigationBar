@@ -18,9 +18,13 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)sharedAppearance;
 
 @property (nonatomic, assign) RANavigationHeightStrategy heightStrategy;
-/// Content-row height used when `heightStrategy` is `RANavigationHeightStrategyCustom`. Status bar is added separately.
+/// Content-row height used when `heightStrategy` is `RANavigationHeightStrategyCustom`. Top safe inset is added separately.
 @property (nonatomic, assign) CGFloat customContentHeight;
 @property (nonatomic, assign) RANavigationLiquidGlassMode liquidGlassMode;
+
+/// Scroll-driven collapse for every page. Default Never. Pages can override with `ra_minimizationBehavior`.
+@property (nonatomic, assign) RANavigationBarMinimizationBehavior minimizationBehavior;
+@property (nonatomic, assign) RANavigationBarMinimizationRestoration minimizationRestoration;
 
 @property (nonatomic, copy) UIColor *backgroundColor;
 @property (nonatomic, copy) UIColor *titleColor;

@@ -16,6 +16,11 @@
 
 1. Shared `RANavigationBarAppearance` — height, Liquid Glass, colors, and title style set once at launch
 
+## Done (0.1.4)
+
+1. Collapse on scroll, matching the iOS 27 system navigation bar
+2. Duo / side-status trailing button insets matched to system across fold postures
+
 ## Later
 
 1. Expanded demo scenes (immersive / own-chrome)

@@ -45,9 +45,174 @@ static NSBundle *RANavigationBarAssetBundle(void)
 #endif
 }
 
+BOOL RANavigationBarHasSideStatusChrome(UIWindow *window)
+{
+    if (!window) {
+        return NO;
+    }
+    CGRect status = CGRectZero;
+    if (@available(iOS 13.0, *)) {
+        status = window.windowScene.statusBarManager.statusBarFrame;
+    }
+    CGFloat h = CGRectGetHeight(status);
+    CGFloat w = CGRectGetWidth(status);
+    // Duo sometimes reports a ~2pt-tall, full-width status frame.
+    if (h > 0.0 && h < 8.0 && w > h * 10.0) {
+        return YES;
+    }
+    // More reliably (and when statusBarFrame is still zero): the side circle shows up as a
+    // large *asymmetric* trailing safe-area inset (classic phones keep left≈right).
+    // Check every window in the scene — fully/half-open Duo can put the island on a
+    // sibling window while the key window still reports right=0 briefly.
+    UIEdgeInsets safe = window.safeAreaInsets;
+    if (safe.right >= 40.0 && safe.right > safe.left + 20.0) {
+        return YES;
+    }
+    if (@available(iOS 13.0, *)) {
+        for (UIWindow *candidate in window.windowScene.windows) {
+            UIEdgeInsets inset = candidate.safeAreaInsets;
+            if (inset.right >= 40.0 && inset.right > inset.left + 20.0) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+CGFloat RANavigationBarSideStatusTrailingSafeInset(UIWindow *window)
+{
+    if (!window) {
+        return 0.0;
+    }
+    CGFloat trailSafe = window.safeAreaInsets.right;
+    if (@available(iOS 13.0, *)) {
+        for (UIWindow *candidate in window.windowScene.windows) {
+            trailSafe = MAX(trailSafe, candidate.safeAreaInsets.right);
+        }
+    }
+    // Only treat asymmetric trailing insets as the side-status island.
+    if (trailSafe >= 40.0 && trailSafe > window.safeAreaInsets.left + 20.0) {
+        return trailSafe;
+    }
+    // Scene sibling may hold the island while this window's right is still 0.
+    if (@available(iOS 13.0, *)) {
+        for (UIWindow *candidate in window.windowScene.windows) {
+            UIEdgeInsets inset = candidate.safeAreaInsets;
+            if (inset.right >= 40.0 && inset.right > inset.left + 20.0) {
+                return inset.right;
+            }
+        }
+    }
+    return 0.0;
+}
+
+void RANavigationBarChromeHorizontalInsets(UIWindow *window,
+                                           CGFloat *leadingInset,
+                                           CGFloat *trailingInset)
+{
+    const CGFloat kDefault = 16.0;
+    // Published safe.right tracks island width. time|wifi often reports safe.right==0 while a
+    // capsule still covers the trailing edge — fallback ≈144 so trail≈160 matches system Push.
+    // Duo half/fully-open "portrait" windows are often 951×669 (w>h); system still uses safe+16
+    // (not +4), so trailing margin is always kDefault for side chrome.
+    const CGFloat kDuoUnreportedIsland = 144.0;
+    if (RANavigationBarHasSideStatusChrome(window)) {
+        CGFloat trailSafe = RANavigationBarSideStatusTrailingSafeInset(window);
+        CGFloat w = CGRectGetWidth(window.bounds);
+        CGFloat h = CGRectGetHeight(window.bounds);
+        // Leading still follows aspect; trailing always +16 to match UINavigationBar.
+        BOOL wideAspect = (w > 1.0 && h > 1.0 && w > h);
+        BOOL unreported = (trailSafe < 40.0);
+        if (unreported) {
+            trailSafe = kDuoUnreportedIsland;
+        }
+        CGFloat duoTrailing = trailSafe + kDefault;
+        CGFloat duoLeading = wideAspect ? 24.0 : 36.0;
+        if (leadingInset) {
+            *leadingInset = duoLeading;
+        }
+        if (trailingInset) {
+            *trailingInset = MAX(kDefault, duoTrailing);
+        }
+        return;
+    }
+    if (leadingInset) {
+        *leadingInset = kDefault;
+    }
+    if (trailingInset) {
+        *trailingInset = kDefault;
+    }
+}
+
+/// Vertical content floor above the nav content row on side-status devices (iPhone Duo).
+/// System `UINavigationBar.frame.minY` is ≈24 in portrait and landscape; the ~2pt
+/// `statusBarFrame` strip must not be used as layout padding.
+static CGFloat RANavigationBarSideStatusTopFloor(UIWindow *window,
+                                                 UINavigationController *navigationController)
+{
+    if (navigationController) {
+        UINavigationBar *bar = navigationController.navigationBar;
+        CGFloat y = CGRectGetMinY(bar.frame);
+        CGFloat h = CGRectGetHeight(bar.bounds);
+        if (h < 1.0) {
+            h = CGRectGetHeight(bar.frame);
+        }
+        // Visible system bar: trust its origin (matches safe-area chrome above the row).
+        if (!navigationController.isNavigationBarHidden && y > 0.5 && y < 120.0) {
+            return y;
+        }
+        CGFloat safeTop = window.safeAreaInsets.top;
+        // Hidden bar parked at -safeTop while safeTop still includes the content row
+        // (e.g. safeTop 82, barH 58 → floor 24).
+        if (h > 0.5 && safeTop > h + 1.0) {
+            CGFloat parkedY = y;
+            if (fabs((-parkedY) - safeTop) < 1.5 || safeTop >= 60.0) {
+                return MAX(0.0, safeTop - h);
+            }
+        }
+    }
+    // Window safeTop is often 0 on Duo while the system bar still sits at y≈24.
+    (void)window;
+    return 24.0;
+}
+
+CGFloat RANavigationBarTopSafeInset(UIWindow *window, UINavigationController *navigationController)
+{
+    if (!window) {
+        return RANavigationBarStatusBarHeight();
+    }
+    // Duo / side-status: never use the short status strip (~2pt) or a zero window top as
+    // the chrome floor — system nav keeps a ~24pt floor + content row (≈58 with Liquid Glass).
+    if (RANavigationBarHasSideStatusChrome(window)) {
+        return RANavigationBarSideStatusTopFloor(window, navigationController);
+    }
+
+    CGFloat safeTop = window.safeAreaInsets.top;
+    if (safeTop < 0.5) {
+        return RANavigationBarStatusBarHeight();
+    }
+    // Classic phones: hiding the system bar usually already reports notch-only safeTop.
+    // Only strip when the hidden bar is clearly parked inside safeTop.
+    if (navigationController && navigationController.isNavigationBarHidden) {
+        UINavigationBar *bar = navigationController.navigationBar;
+        CGFloat barH = CGRectGetHeight(bar.bounds);
+        if (barH < 1.0) {
+            barH = CGRectGetHeight(bar.frame);
+        }
+        CGFloat parkedY = CGRectGetMinY(bar.frame);
+        if (barH > 0.5 &&
+            fabs((-parkedY) - safeTop) < 1.5 &&
+            safeTop > barH + 1.0) {
+            return MAX(0.0, safeTop - barH);
+        }
+    }
+    return safeTop;
+}
+
 CGFloat RANavigationBarStatusBarHeight(void)
 {
-    CGFloat height = 0.0;
+    // Top safe inset is the layout truth. statusBarFrame describes the status UI chrome
+    // (a side island on Duo) and must not drive vertical navigation padding.
     if (@available(iOS 13.0, *)) {
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:[UIWindowScene class]]) {
@@ -58,22 +223,36 @@ CGFloat RANavigationBarStatusBarHeight(void)
                 windowScene.activationState != UISceneActivationStateForegroundInactive) {
                 continue;
             }
-            height = CGRectGetHeight(windowScene.statusBarManager.statusBarFrame);
-            if (height > 0.5) {
-                return height;
-            }
+            UIWindow *key = nil;
             for (UIWindow *window in windowScene.windows) {
-                if (window.isKeyWindow && window.safeAreaInsets.top > 0.5) {
-                    return window.safeAreaInsets.top;
+                if (window.isKeyWindow) {
+                    key = window;
+                    break;
                 }
             }
-            UIWindow *fallback = windowScene.windows.firstObject;
-            if (fallback.safeAreaInsets.top > 0.5) {
-                return fallback.safeAreaInsets.top;
+            UIWindow *window = key ?: windowScene.windows.firstObject;
+            if (window) {
+                UIViewController *root = window.rootViewController;
+                UINavigationController *nav = nil;
+                if ([root isKindOfClass:[UINavigationController class]]) {
+                    nav = (UINavigationController *)root;
+                } else {
+                    nav = root.navigationController;
+                }
+                // Prefer TopSafeInset even when window.safeTop is 0 (Duo side-status).
+                if (window.safeAreaInsets.top > 0.5 || RANavigationBarHasSideStatusChrome(window)) {
+                    return RANavigationBarTopSafeInset(window, nav);
+                }
+            }
+            // Last resort only: some early-layout paths have not applied safe area yet.
+            // Do NOT use a short Duo status strip (<8pt) as vertical padding.
+            CGFloat statusFrameHeight = CGRectGetHeight(windowScene.statusBarManager.statusBarFrame);
+            if (statusFrameHeight >= 8.0) {
+                return statusFrameHeight;
             }
         }
     }
-    return height > 0.5 ? height : 20.0;
+    return 20.0;
 }
 
 UIColor *RANavigationBarTextColor(void)

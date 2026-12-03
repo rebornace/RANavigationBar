@@ -4,6 +4,7 @@
 //
 
 #import <UIKit/UIKit.h>
+#import "RANavigationBarMode.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -21,6 +22,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Resolved chrome height for layout (status + content row under current strategy).
 - (CGFloat)ra_navigationChromeHeight;
+
+/// Scroll-driven collapse for this page. Automatic (default) follows `RANavigationBarAppearance`.
+/// Tracks the page's main scroll view; the safe area and scroll insets shrink as the bar collapses.
+@property (nonatomic, assign) RANavigationBarMinimizationBehavior ra_minimizationBehavior;
+/// Per-page restoration. Automatic follows the shared appearance.
+@property (nonatomic, assign) RANavigationBarMinimizationRestoration ra_minimizationRestoration;
 
 /// Proxy bar background. Default white; return clearColor to show page background.
 - (UIColor *)ra_navigationProxyBarBackgroundColor;

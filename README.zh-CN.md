@@ -9,7 +9,7 @@
 iOS 13+。Xcode：File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`。
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.3")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.4")
 ```
 
 - Objective-C：链接 `RANavigationBar`，然后 `@import RANavigationBar;`
@@ -66,11 +66,27 @@ nav.ra_customChromeContentHeight = 60.0;
 CGFloat top = [self ra_navigationChromeHeight];
 ```
 
+滚动收起（对标 iOS 27 系统导航栏）。默认关闭，由页面的主滚动视图驱动：
+
+```objc
+appearance.minimizationBehavior = RANavigationBarMinimizationBehaviorOnScrollDown; // OnScrollUp / Never
+appearance.minimizationRestoration = RANavigationBarMinimizationRestorationAtScrollEdge; // Automatic
+self.ra_minimizationBehavior = RANavigationBarMinimizationBehaviorNever; // 单页覆盖
+```
+
+```swift
+appearance.minimization = .onScrollDown // .onScrollUp / .never
+appearance.restoration = .atScrollEdge // .automatic
+minimization = .never // 页面内单独设置
+```
+
 ## 示例
 
 ```bash
 open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
 ```
+
+含滚动收起开关、系统 `UINavigationBar` 对照页，以及实时 chrome 指标（便于在 iPhone Duo 侧边状态岛布局下核对）。
 
 [更新日志](CHANGELOG.md) · [路线图](Docs/ROADMAP.zh-CN.md)
 

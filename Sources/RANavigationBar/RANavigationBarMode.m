@@ -9,7 +9,8 @@
 CGFloat RANavigationPreferredSystemContentRowHeight(void)
 {
     if (@available(iOS 26.0, *)) {
-        // System Liquid Glass navigation content row is taller than the classic 44pt bar.
+        // iOS 26–27 Liquid Glass content row. Duo’s visible system bar measures ≈58;
+        // prefer the live UINavigationBar bounds when available (System height strategy).
         return 54.0;
     }
     return 44.0;

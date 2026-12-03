@@ -11,7 +11,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Per-VC custom navigation chrome hosted on the view controller's view.
 @interface RANavigationProxyBar : UIView
 
+/// Full (expanded) height: status bar + content row.
 @property (nonatomic, readonly) CGFloat barHeight;
+/// How far the bar has collapsed upward, 0...`maxMinimizedAmount`. The bar slides up and fades.
+@property (nonatomic, assign) CGFloat minimizedAmount;
+/// Content-row height: the most the bar can collapse.
+@property (nonatomic, readonly) CGFloat maxMinimizedAmount;
 @property (nonatomic, assign) RANavigationHeightStrategy heightStrategy;
 @property (nonatomic, assign) CGFloat customContentHeight;
 @property (nonatomic, assign) RANavigationLiquidGlassMode liquidGlassMode;
