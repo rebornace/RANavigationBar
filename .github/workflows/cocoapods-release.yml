@@ -1,0 +1,38 @@
+name: CocoaPods Release
+
+# Runs on GitHub-hosted macOS (can reach raw.githubusercontent.com).
+# Use this when local `pod trunk push` fails on CDN SSL / proxy issues.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+jobs:
+  trunk-push:
+    name: pod trunk push
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          pod --version
+
+      - name: Push to CocoaPods Trunk
+        env:
+          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
+        run: |
+          if [ -z "$COCOAPODS_TRUNK_TOKEN" ]; then
+            echo "Missing secret COCOAPODS_TRUNK_TOKEN"
+            echo "Add it from ~/.netrc password for machine trunk.cocoapods.org"
+            exit 1
+          fi
+          pod trunk push RANavigationBar.podspec --allow-warnings --verbose

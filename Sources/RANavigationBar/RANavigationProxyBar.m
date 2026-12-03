@@ -832,6 +832,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     if (![self ra_wantsLiquidGlassMaterial]) {
         return nil;
     }
+#if RANAV_HAS_IOS26_SDK
     if (@available(iOS 26.0, *)) {
         // Match system navigation chrome: capsule glass control, not a flat custom hit target.
         UIButtonConfiguration *config = [UIButtonConfiguration glassButtonConfiguration];
@@ -839,6 +840,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
         config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
         return config;
     }
+#endif
     return nil;
 }
 
@@ -1129,12 +1131,14 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
         return;
     }
     UIVisualEffect *effect = nil;
+#if RANAV_HAS_IOS26_SDK
     if (@available(iOS 26.0, *)) {
         // Clear bar glass so capsule button glass stays visible (system nav chrome pattern).
         UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleClear];
         glass.interactive = NO;
         effect = glass;
     }
+#endif
     if (!effect) {
         effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
     }
@@ -1159,6 +1163,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
         self.backgroundView.backgroundColor = UIColor.clearColor;
         self.backgroundView.hidden = YES;
         self.contentRow.backgroundColor = UIColor.clearColor;
+#if RANAV_HAS_IOS26_SDK
         if (@available(iOS 26.0, *)) {
             UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleClear];
             glass.interactive = NO;
@@ -1168,6 +1173,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
             }
             self.glassEffectView.effect = glass;
         }
+#endif
     } else {
         self.glassEffectView.hidden = YES;
         self.backgroundView.hidden = NO;
