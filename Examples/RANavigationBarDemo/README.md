@@ -12,6 +12,8 @@ open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
 
 Uses the local Swift package at the repo root (`../../`). Shared scheme: **RANavigationBarDemo**.
 
+Launch applies `RANavigationBarAppearance.shared()`. The segmented controls then assign height and Liquid Glass on that one navigation stack, which stops following later global geometry changes.
+
 ## Try
 
 1. Prefer an **iOS 26+** simulator/device for Liquid Glass.

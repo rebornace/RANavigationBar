@@ -10,6 +10,7 @@
 #import "UINavigationBarAppearance+RANavigationBar.h"
 #import "RANavigationBarUtilities.h"
 #import "RANavigationBarMode.h"
+#import "RANavigationBarAppearance.h"
 
 #import <objc/runtime.h>
 
@@ -122,7 +123,7 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 
 - (UIColor *)ra_navigationProxyBarBackgroundColor
 {
-    return [UIColor whiteColor];
+    return [RANavigationBarAppearance sharedAppearance].backgroundColor ?: [UIColor whiteColor];
 }
 
 - (void)ra_setupOpaqueSystemNavigationBar

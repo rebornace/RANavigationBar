@@ -9,6 +9,7 @@
 #import "RANavigationProxyBar.h"
 #import "UIBarButtonItem+RANavigationBar.h"
 #import "RANavigationBarUtilities.h"
+#import "RANavigationBarAppearance.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
@@ -231,8 +232,9 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     // 标题在下，左右按钮在上，避免标题层挡住点击。
     _titleLabel = [[UILabel alloc] init];
     _titleLabel.textAlignment = NSTextAlignmentCenter;
-    _titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-    _titleLabel.textColor = RANavigationBarTextColor();
+    RANavigationBarAppearance *appearance = [RANavigationBarAppearance sharedAppearance];
+    _titleLabel.font = appearance.titleFont;
+    _titleLabel.textColor = appearance.titleColor;
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [_contentRow addSubview:_titleLabel];
 
@@ -604,6 +606,14 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     for (UIBarButtonItem *barItem in rightItems) {
         [fp appendFormat:@"R%p:%@:%p:%d|", barItem, barItem.title ?: @"", barItem.image, barItem.enabled ? 1 : 0];
     }
+    RANavigationBarAppearance *appearance = [RANavigationBarAppearance sharedAppearance];
+    UIFont *titleFont = appearance.titleFont;
+    [fp appendFormat:@"style:%@|%@|%@|%@|%g|",
+     appearance.backgroundColor,
+     appearance.titleColor,
+     appearance.tintColor,
+     titleFont.fontName ?: @"",
+     titleFont.pointSize];
     return fp;
 }
 
@@ -667,6 +677,10 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
         self.isApplyingNavigationItem = NO;
         return;
     }
+
+    RANavigationBarAppearance *appearance = [RANavigationBarAppearance sharedAppearance];
+    self.titleLabel.font = appearance.titleFont;
+    self.titleLabel.textColor = appearance.titleColor;
 
     [self ra_clearButtonContainers];
 

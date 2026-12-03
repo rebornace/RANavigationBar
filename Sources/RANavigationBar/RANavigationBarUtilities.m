@@ -4,6 +4,7 @@
 //
 
 #import "RANavigationBarUtilities.h"
+#import "RANavigationBarAppearance.h"
 #import "RANavigationProxyBar.h"
 
 #if __has_include("resource_bundle_accessor.h")
@@ -77,7 +78,7 @@ CGFloat RANavigationBarStatusBarHeight(void)
 
 UIColor *RANavigationBarTextColor(void)
 {
-    return [UIColor colorWithRed:51.0 / 255.0 green:51.0 / 255.0 blue:51.0 / 255.0 alpha:1.0];
+    return [RANavigationBarAppearance sharedAppearance].tintColor;
 }
 
 UIImage *RANavigationBarImageWithColor(UIColor *color)

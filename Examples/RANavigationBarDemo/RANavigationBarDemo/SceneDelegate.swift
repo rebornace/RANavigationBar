@@ -11,10 +11,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         options connectionOptions: UIScene.ConnectionOptions
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        let appearance = RANavigationBarAppearance.shared()
+        appearance.navigationHeight = .statusPlus44
+        appearance.liquidGlass = .disabled
+
         let root = DemoRootViewController()
         let nav = RANavigationController(rootViewController: root)
-        nav.heightStrategy = .statusPlus44
-        nav.liquidGlassMode = .disabled
 
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = nav

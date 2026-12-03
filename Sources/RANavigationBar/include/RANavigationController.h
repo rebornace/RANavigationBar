@@ -11,6 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 @class RANavigationProxyBar;
 
 /// Drop-in UINavigationController that hides the system bar and drives per-VC proxy chrome.
+/// New instances copy height and Liquid Glass from `RANavigationBarAppearance.sharedAppearance`.
+/// Assigning the geometry properties below detaches this stack from later global geometry changes.
 /// This object stays the navigation delegate. An assigned delegate is forwarded after chrome updates.
 @interface RANavigationController : UINavigationController <UINavigationControllerDelegate>
 

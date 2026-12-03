@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `RANavigationBarAppearance.sharedAppearance` — set height, Liquid Glass, background, title, and tint once at launch. New navigation controllers copy the geometry; later global changes update stacks that have not assigned their own height or Liquid Glass mode
+
+### Changed
+- Docs describe Swift Package Manager as the install path for Objective-C and Swift. CocoaPods trunk no longer accepts new pods
+
 ## 0.1.1
 
 ### Fixed

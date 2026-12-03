@@ -20,12 +20,11 @@
 ## 目录结构
 
 ```
-Sources/RANavigationBar/          ObjC 核心（SPM + CocoaPods）
+Sources/RANavigationBar/          Objective-C 核心（Swift Package）
 Sources/RANavigationBarSwift/     Swift 便捷 API
 Examples/RANavigationBarDemo/     示例 App（本地 SPM）
 Docs/                             路线图（中/英）
 Package.swift
-RANavigationBar.podspec
 ```
 
 ## 要求
@@ -36,32 +35,77 @@ RANavigationBar.podspec
 
 ## 安装
 
-### Swift Package Manager
+**Objective-C 和 Swift 工程都用 Swift Package Manager。** CocoaPods Trunk 从 2026-12-02 起只读，不再接收这个库。
+
+Xcode：File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`。
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.0")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", branch: "main")
 ```
 
-- 核心：product `RANavigationBar`
-- Swift 辅助：product `RANavigationBarSwift`
+下面的全局外观在 `main` 上。`0.1.1` tag 还没有这套 API；打出下一个 tag 后再改成 `from:`。
 
-### CocoaPods
+- Objective-C target：链接 product `RANavigationBar`，然后 `#import <RANavigationBar/RANavigationBar.h>`
+- Swift target：再链接 product `RANavigationBarSwift`
 
-```ruby
-pod 'RANavigationBar'
-```
+## 全局外观
 
-## 快速开始（Objective-C）
+在启动时设一次。之后创建的每个 `RANavigationController` 都会用这套配置，页面不用再逐个改高度、Liquid Glass、颜色和标题样式。
+
+### Objective-C
 
 ```objc
 #import <RANavigationBar/RANavigationBar.h>
 
-RANavigationController *nav =
-    [[RANavigationController alloc] initWithRootViewController:root];
-nav.ra_liquidGlassMode = RANavigationLiquidGlassModeDisabled; // 或 Enabled / System
-nav.ra_heightStrategy = RANavigationHeightStrategyStatusPlus44;
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
+{
+    RANavigationBarAppearance *appearance = [RANavigationBarAppearance sharedAppearance];
+    appearance.liquidGlassMode = RANavigationLiquidGlassModeEnabled; // Disabled / System
+    appearance.heightStrategy = RANavigationHeightStrategyStatusPlus44; // System / Custom
+    appearance.customContentHeight = 44.0; // 仅内容行；策略为 Custom 时生效
+    appearance.backgroundColor = UIColor.whiteColor;
+    appearance.titleColor = [UIColor colorWithWhite:0.2 alpha:1.0];
+    appearance.tintColor = appearance.titleColor;
+    appearance.titleFont = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
 
-[self presentViewController:nav animated:YES completion:nil];
+    RANavigationController *nav =
+        [[RANavigationController alloc] initWithRootViewController:root];
+    self.window.rootViewController = nav;
+    return YES;
+}
+```
+
+### Swift
+
+```swift
+import RANavigationBarSwift
+
+let appearance = RANavigationBarAppearance.shared()
+appearance.liquidGlass = .enabled
+appearance.navigationHeight = .statusPlus44
+appearance.customContentHeight = 44
+appearance.backgroundColor = .white
+appearance.titleColor = UIColor(white: 0.2, alpha: 1)
+appearance.tintColor = appearance.titleColor
+appearance.titleFont = .systemFont(ofSize: 17, weight: .semibold)
+
+let nav = RANavigationController(rootViewController: root)
+window.rootViewController = nav
+```
+
+某一条导航栈可以之后改自己的高度和 Liquid Glass。这条栈不再跟随以后的全局高度变化；颜色和标题样式仍然跟随全局外观。
+
+```objc
+nav.ra_liquidGlassMode = RANavigationLiquidGlassModeDisabled;
+nav.ra_heightStrategy = RANavigationHeightStrategyCustom;
+nav.ra_customChromeContentHeight = 60.0;
+```
+
+单个页面仍可以换背景色，或自己画顶部：
+
+```objc
+- (UIColor *)ra_navigationProxyBarBackgroundColor { return UIColor.clearColor; }
+- (BOOL)ra_ownsNavigationChrome { return YES; }
 ```
 
 页面顶距：
@@ -75,17 +119,6 @@ CGFloat top = [self ra_navigationChromeHeight];
 ```objc
 [(RANavigationController *)self.navigationController
     ra_syncNavigationProxyForViewController:self];
-```
-
-## 快速开始（Swift）
-
-```swift
-import RANavigationBarSwift
-
-let nav = RANavigationController(rootViewController: root)
-nav.liquidGlassMode = .disabled
-nav.heightStrategy = .statusPlus44
-present(nav, animated: true)
 ```
 
 ## 示例
@@ -107,7 +140,7 @@ iOS 26+ 下 **On** 使用栏 `UIGlassEffect` + 胶囊玻璃按钮。
 
 ## 版本
 
-**0.1.1** — 详见 [CHANGELOG.md](CHANGELOG.md)。GitHub tag 推送后即可按上文用 SPM/`pod` 安装；CocoaPods trunk 推送需另做发布。
+**0.1.1** 是当前 tag，详见 [CHANGELOG.md](CHANGELOG.md)。全局外观在 `main` 上，不在这个 tag 里。安装方式是 Swift Package Manager。
 
 ## Topics
 

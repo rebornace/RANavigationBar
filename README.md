@@ -20,12 +20,11 @@ Most navigation libraries either follow the system Liquid Glass geometry or only
 ## Project layout
 
 ```
-Sources/RANavigationBar/          ObjC core (SPM + CocoaPods)
+Sources/RANavigationBar/          Objective-C core (Swift Package)
 Sources/RANavigationBarSwift/     Swift convenience API
 Examples/RANavigationBarDemo/     Sample app (local SPM)
 Docs/                             Roadmap (EN / 中文)
 Package.swift
-RANavigationBar.podspec
 ```
 
 ## Requirements
@@ -36,32 +35,77 @@ RANavigationBar.podspec
 
 ## Installation
 
-### Swift Package Manager
+Swift Package Manager is the supported install for **both Objective-C and Swift** apps. CocoaPods trunk became read-only on 2 December 2026 and does not accept this pod.
+
+In Xcode: File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`.
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.0")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", branch: "main")
 ```
 
-- Core: product `RANavigationBar`
-- Swift helpers: product `RANavigationBarSwift`
+The global appearance API below is on `main`. The `0.1.1` tag does not include it; switch the requirement to `from:` after the next tag.
 
-### CocoaPods
+- Objective-C targets: link product `RANavigationBar`, then `#import <RANavigationBar/RANavigationBar.h>`
+- Swift targets: also link product `RANavigationBarSwift`
 
-```ruby
-pod 'RANavigationBar'
-```
+## Global appearance
 
-## Quick start (Objective-C)
+Set this once at launch. Every `RANavigationController` you create afterwards uses it, so individual pages do not repeat the height, Liquid Glass, color, or title style.
+
+### Objective-C
 
 ```objc
 #import <RANavigationBar/RANavigationBar.h>
 
-RANavigationController *nav =
-    [[RANavigationController alloc] initWithRootViewController:root];
-nav.ra_liquidGlassMode = RANavigationLiquidGlassModeDisabled; // or Enabled / System
-nav.ra_heightStrategy = RANavigationHeightStrategyStatusPlus44;
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
+{
+    RANavigationBarAppearance *appearance = [RANavigationBarAppearance sharedAppearance];
+    appearance.liquidGlassMode = RANavigationLiquidGlassModeEnabled; // Disabled / System
+    appearance.heightStrategy = RANavigationHeightStrategyStatusPlus44; // System / Custom
+    appearance.customContentHeight = 44.0; // content row only; used when strategy is Custom
+    appearance.backgroundColor = UIColor.whiteColor;
+    appearance.titleColor = [UIColor colorWithWhite:0.2 alpha:1.0];
+    appearance.tintColor = appearance.titleColor;
+    appearance.titleFont = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
 
-[self presentViewController:nav animated:YES completion:nil];
+    RANavigationController *nav =
+        [[RANavigationController alloc] initWithRootViewController:root];
+    self.window.rootViewController = nav;
+    return YES;
+}
+```
+
+### Swift
+
+```swift
+import RANavigationBarSwift
+
+let appearance = RANavigationBarAppearance.shared()
+appearance.liquidGlass = .enabled
+appearance.navigationHeight = .statusPlus44
+appearance.customContentHeight = 44
+appearance.backgroundColor = .white
+appearance.titleColor = UIColor(white: 0.2, alpha: 1)
+appearance.tintColor = appearance.titleColor
+appearance.titleFont = .systemFont(ofSize: 17, weight: .semibold)
+
+let nav = RANavigationController(rootViewController: root)
+window.rootViewController = nav
+```
+
+One stack can leave the shared height and Liquid Glass later. That stack keeps its own geometry; colors and title style still follow the shared appearance.
+
+```objc
+nav.ra_liquidGlassMode = RANavigationLiquidGlassModeDisabled;
+nav.ra_heightStrategy = RANavigationHeightStrategyCustom;
+nav.ra_customChromeContentHeight = 60.0;
+```
+
+A single page can still replace the bar color, or draw its own top chrome:
+
+```objc
+- (UIColor *)ra_navigationProxyBarBackgroundColor { return UIColor.clearColor; }
+- (BOOL)ra_ownsNavigationChrome { return YES; }
 ```
 
 Per-page chrome height:
@@ -75,17 +119,6 @@ After changing `navigationItem`, sync when needed:
 ```objc
 [(RANavigationController *)self.navigationController
     ra_syncNavigationProxyForViewController:self];
-```
-
-## Quick start (Swift)
-
-```swift
-import RANavigationBarSwift
-
-let nav = RANavigationController(rootViewController: root)
-nav.liquidGlassMode = .disabled
-nav.heightStrategy = .statusPlus44
-present(nav, animated: true)
 ```
 
 ## Demo
@@ -107,7 +140,7 @@ On iOS 26+, **On** uses bar `UIGlassEffect` + glass capsule bar buttons.
 
 ## Version
 
-**0.1.1** — see [CHANGELOG.md](CHANGELOG.md). After the GitHub tag is pushed, install via SPM/`pod` as above. CocoaPods trunk push is a separate publish step.
+**0.1.1** is the latest tag — see [CHANGELOG.md](CHANGELOG.md). Shared appearance is on `main` and is not in that tag. Install with Swift Package Manager.
 
 ## Topics
 

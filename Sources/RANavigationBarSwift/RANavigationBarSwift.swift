@@ -32,6 +32,18 @@ public var preferredSystemContentRowHeight: CGFloat {
     RANavigationPreferredSystemContentRowHeight()
 }
 
+public extension RANavigationBarAppearance {
+    var navigationHeight: RANavigationHeight {
+        get { RANavigationHeight(rawValue: Int(heightStrategy.rawValue)) ?? .statusPlus44 }
+        set { heightStrategy = newValue.objcValue }
+    }
+
+    var liquidGlass: RALiquidGlass {
+        get { RALiquidGlass(rawValue: Int(liquidGlassMode.rawValue)) ?? .disabled }
+        set { liquidGlassMode = newValue.objcValue }
+    }
+}
+
 public extension RANavigationController {
     var heightStrategy: RANavigationHeight {
         get { RANavigationHeight(rawValue: Int(ra_heightStrategy.rawValue)) ?? .statusPlus44 }

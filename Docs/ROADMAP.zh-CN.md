@@ -10,10 +10,14 @@
 4. 示例 — `Examples/RANavigationBarDemo`
 5. 内置返回图标 — `RANavigationBarBack` 资源（含 SF Symbol 回退）
 6. CI — GitHub Actions 编译 package + demo，并 lint podspec
-7. 打 **0.1.0** tag — 可供 SPM / CocoaPods 使用
+7. 打 **0.1.0** tag — 可供 SPM 使用
+
+## 已完成（main，0.1.1 之后）
+
+1. 共享 `RANavigationBarAppearance` — 启动时设一次高度、Liquid Glass、颜色和标题样式
+2. 不再走 CocoaPods 发布（Trunk 自 2026-12-02 起只读）
 
 ## 后续
 
-1. CocoaPods trunk 推送（需 GitHub 公开 `0.1.1` tag）
-2. 扩展示例（沉浸 / own-chrome）
-3. 顶栏高度模式的快照 / UI 测试
+1. 扩展示例（沉浸 / own-chrome）
+2. 顶栏高度模式的快照 / UI 测试

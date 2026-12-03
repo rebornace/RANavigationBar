@@ -8,6 +8,7 @@
 //
 
 #import "RANavigationController.h"
+#import "RANavigationBarAppearanceInternal.h"
 #import "RANavigationProxyBar.h"
 #import "UIViewController+RANavigationBar.h"
 #import "UIBarButtonItem+RANavigationBar.h"
@@ -118,6 +119,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 
 @interface RANavigationController ()
 @property (nonatomic, assign) BOOL ra_didCommonInit;
+@property (nonatomic, assign) BOOL ra_followsSharedAppearance;
 @property (nonatomic, strong) RANavigationPopGestureDelegateProxy *ra_popDelegateProxy;
 @property (nonatomic, weak) id<UINavigationControllerDelegate> ra_forwardingDelegate;
 #if !RANAV_HAS_FD_FULLSCREEN_POP
@@ -133,10 +135,24 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
         return;
     }
     self.ra_didCommonInit = YES;
-    _ra_heightStrategy = RANavigationHeightStrategyStatusPlus44;
-    _ra_customChromeContentHeight = 44.0;
-    _ra_liquidGlassMode = RANavigationLiquidGlassModeDisabled;
+    self.ra_followsSharedAppearance = YES;
+    RANavigationBarAppearance *appearance = [RANavigationBarAppearance sharedAppearance];
+    _ra_heightStrategy = appearance.heightStrategy;
+    _ra_customChromeContentHeight = appearance.customContentHeight;
+    _ra_liquidGlassMode = appearance.liquidGlassMode;
+    [appearance ra_registerNavigationController:self];
     [super setDelegate:self];
+}
+
+- (void)ra_noteSharedAppearanceChanged
+{
+    if (self.ra_followsSharedAppearance) {
+        RANavigationBarAppearance *appearance = [RANavigationBarAppearance sharedAppearance];
+        _ra_heightStrategy = appearance.heightStrategy;
+        _ra_customChromeContentHeight = appearance.customContentHeight;
+        _ra_liquidGlassMode = appearance.liquidGlassMode;
+    }
+    [self ra_reapplyChromeConfigurationToStack];
 }
 
 - (instancetype)initWithNavigationBarClass:(Class)navigationBarClass toolbarClass:(Class)toolbarClass
@@ -169,6 +185,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 
 - (void)setRa_heightStrategy:(RANavigationHeightStrategy)ra_heightStrategy
 {
+    self.ra_followsSharedAppearance = NO;
     if (_ra_heightStrategy == ra_heightStrategy) {
         return;
     }
@@ -178,6 +195,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 
 - (void)setRa_customChromeContentHeight:(CGFloat)ra_customChromeContentHeight
 {
+    self.ra_followsSharedAppearance = NO;
     if (fabs(_ra_customChromeContentHeight - ra_customChromeContentHeight) < 0.5) {
         return;
     }
@@ -187,6 +205,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 
 - (void)setRa_liquidGlassMode:(RANavigationLiquidGlassMode)ra_liquidGlassMode
 {
+    self.ra_followsSharedAppearance = NO;
     if (_ra_liquidGlassMode == ra_liquidGlassMode) {
         return;
     }

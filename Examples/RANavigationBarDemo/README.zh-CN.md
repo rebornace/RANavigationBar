@@ -12,6 +12,8 @@ open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
 
 通过本地 SPM 引用仓库根目录（`../../`）。共享 Scheme：**RANavigationBarDemo**。
 
+启动时会设置 `RANavigationBarAppearance.shared()`。分段控件再改这一条导航栈的高度和 Liquid Glass，之后这条栈不再跟随全局几何变化。
+
 ## 试用
 
 1. 体验 Liquid Glass 请用 **iOS 26+** 模拟器/真机。
