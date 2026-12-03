@@ -1,0 +1,5 @@
+module RANavigationBar {
+    umbrella header "RANavigationBar.h"
+    export *
+    module * { export * }
+}
