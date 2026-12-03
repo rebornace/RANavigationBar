@@ -9,7 +9,7 @@ UIKit navigation bar with configurable height, style, and optional Liquid Glass 
 iOS 13+. In Xcode: File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`.
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.4")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.5")
 ```
 
 - Objective-C: link `RANavigationBar`, then `@import RANavigationBar;`

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+### Fixed
+- Build on Xcode 16 / pre-iOS 27 SDKs: resolve `UIHingeInteraction` at runtime instead of referencing the type directly
+- Demo system-compare minimization compiles out when the iOS 27 SDK headers are absent
+
 ## 0.1.4
 
 ### Added

@@ -17,6 +17,7 @@
 #import "RANavigationBarUtilities.h"
 
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <QuartzCore/QuartzCore.h>
 
 #if __has_include("UINavigationController+FDFullscreenPopGesture.h") || __has_include(<FDFullscreenPopGesture/UINavigationController+FDFullscreenPopGesture.h>)
@@ -330,36 +331,42 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 
 /// Duo fully-open / half-open: hinge posture can move the side status circle without a
 /// bounds change. Refresh proxy button pads + content safe area when the hinge updates.
+/// `UIHingeInteraction` is not in Xcode 16 / early iOS 26 SDKs — resolve at runtime so CI
+/// and older toolchains still compile.
 - (void)ra_installHingeChromeRefreshIfNeeded
 {
-    if (@available(iOS 27.1, *)) {
-        if ([objc_getAssociatedObject(self, kRAHingeInstalledKey) boolValue]) {
+    if ([objc_getAssociatedObject(self, kRAHingeInstalledKey) boolValue]) {
+        return;
+    }
+    Class hingeClass = NSClassFromString(@"UIHingeInteraction");
+    SEL initSel = NSSelectorFromString(@"initWithUpdateHandler:");
+    if (!hingeClass || ![hingeClass instancesRespondToSelector:initSel]) {
+        return;
+    }
+    objc_setAssociatedObject(self, kRAHingeInstalledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak typeof(self) weakSelf = self;
+    void (^handler)(id, id) = ^(__unused id hingeInteraction, __unused id update) {
+        RANavigationController *strongSelf = weakSelf;
+        if (!strongSelf) {
             return;
         }
-        objc_setAssociatedObject(self, kRAHingeInstalledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        __weak typeof(self) weakSelf = self;
-        UIHingeInteraction *interaction =
-            [[UIHingeInteraction alloc] initWithUpdateHandler:^(__unused UIHingeInteraction *hingeInteraction,
-                                                                __unused UIHingeInteractionUpdate *update) {
-                RANavigationController *strongSelf = weakSelf;
-                if (!strongSelf) {
-                    return;
-                }
-                UIViewController *top = strongSelf.topViewController;
-                if (!top.isViewLoaded) {
-                    return;
-                }
-                // Clear cached safe-right so didLayout / layoutInHost treat the island as changed.
-                objc_setAssociatedObject(top, kRALastChromeSafeRightKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                RANavigationProxyBar *bar = top.ra_navigationBar;
-                if (bar && !bar.hidden) {
-                    [bar setNeedsLayout];
-                    [bar ra_layoutInHostView:top.view];
-                }
-                [strongSelf ra_applyContentLayoutUnderBarForViewController:top
-                                                          allowScrollClamp:YES
-                                                       allowLayoutIfNeeded:NO];
-            }];
+        UIViewController *top = strongSelf.topViewController;
+        if (!top.isViewLoaded) {
+            return;
+        }
+        // Clear cached safe-right so didLayout / layoutInHost treat the island as changed.
+        objc_setAssociatedObject(top, kRALastChromeSafeRightKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        RANavigationProxyBar *bar = top.ra_navigationBar;
+        if (bar && !bar.hidden) {
+            [bar setNeedsLayout];
+            [bar ra_layoutInHostView:top.view];
+        }
+        [strongSelf ra_applyContentLayoutUnderBarForViewController:top
+                                                  allowScrollClamp:YES
+                                               allowLayoutIfNeeded:NO];
+    };
+    id interaction = ((id (*)(id, SEL, id))objc_msgSend)([hingeClass alloc], initSel, handler);
+    if ([interaction conformsToProtocol:@protocol(UIInteraction)]) {
         [self.view addInteraction:interaction];
     }
 }

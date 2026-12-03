@@ -119,19 +119,8 @@ final class DemoSystemCompareViewController: UIViewController {
     }
 
     private func applySystemMinimization() {
-        guard #available(iOS 27.0, *) else { return }
-        var minimization = navigationItem.navigationBarMinimization
-        switch behaviorControl.selectedSegmentIndex {
-        case 1:
-            minimization.minimizationBehavior = .onScrollDown
-        case 2:
-            minimization.minimizationBehavior = .onScrollUp
-        default:
-            minimization.minimizationBehavior = .never
-        }
-        minimization.safeAreaAdjustment = .enabled
-        minimization.restorationBehavior = .automatic
-        navigationItem.navigationBarMinimization = minimization
+        // ObjC helper: `navigationBarMinimization` is absent from Xcode 16 SDKs used in CI.
+        DemoApplySystemNavigationMinimization(navigationItem, behaviorControl.selectedSegmentIndex)
     }
 
     @objc private func pushDetail() {
@@ -184,11 +173,6 @@ final class DemoSystemCompareDetailViewController: UIViewController {
             label.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24)
         ])
 
-        if #available(iOS 27.0, *) {
-            var minimization = navigationItem.navigationBarMinimization
-            minimization.minimizationBehavior = .onScrollDown
-            minimization.safeAreaAdjustment = .enabled
-            navigationItem.navigationBarMinimization = minimization
-        }
+        DemoApplySystemNavigationMinimization(navigationItem, 1)
     }
 }

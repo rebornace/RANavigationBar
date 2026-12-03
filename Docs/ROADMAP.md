@@ -21,6 +21,10 @@
 1. Collapse on scroll, matching the iOS 27 system navigation bar
 2. Duo / side-status trailing button insets matched to system across fold postures
 
+## Done (0.1.5)
+
+1. Xcode 16 CI: hinge refresh and demo system-minimization compile without iOS 27 SDK symbols
+
 ## Later
 
 1. Expanded demo scenes (immersive / own-chrome)
