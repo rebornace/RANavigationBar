@@ -1,6 +1,6 @@
-# Xcode
+# macOS / Xcode
 .DS_Store
-xcuserdata/
+**/xcuserdata/
 *.xcuserstate
 DerivedData/
 build/
@@ -13,17 +13,15 @@ build/
 !default.mode2v3
 *.perspectivev3
 !default.perspectivev3
-**/xcuserdata/
 
 # SwiftPM
 .swiftpm/
 Package.resolved
 .build/
 
-# CocoaPods
+# CocoaPods (host apps); keep xcodeproj internal workspaces
 Pods/
-*.xcworkspace
-!default.xcworkspace
+Podfile.lock
 
 # Carthage
 Carthage/Build/

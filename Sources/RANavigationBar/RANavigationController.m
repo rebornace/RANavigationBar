@@ -2,25 +2,141 @@
 //  RANavigationController.m
 //  RANavigationBar
 //
-//  Scaffold: hide system bar + attach per-VC proxy chrome. Full gesture / inset
-//  logic lands with the product extraction.
+//  Hides the system navigation bar and gives each pushed controller its own proxy bar.
+//  One fullscreen pan drives the system interactive transition. The system edge and
+//  content pop gestures stay disabled, and their delegates are left alone.
 //
 
 #import "RANavigationController.h"
 #import "RANavigationProxyBar.h"
 #import "UIViewController+RANavigationBar.h"
 #import "UIBarButtonItem+RANavigationBar.h"
+#import "UINavigationBarAppearance+RANavigationBar.h"
+#import "RANavigationBarUtilities.h"
+
 #import <objc/runtime.h>
+#import <QuartzCore/QuartzCore.h>
+
+#if __has_include("UINavigationController+FDFullscreenPopGesture.h") || __has_include(<FDFullscreenPopGesture/UINavigationController+FDFullscreenPopGesture.h>)
+#define RANAV_HAS_FD_FULLSCREEN_POP 1
+#else
+#define RANAV_HAS_FD_FULLSCREEN_POP 0
+#endif
+
+#if __has_include("UINavigationController+FDFullscreenPopGesture.h")
+#import "UINavigationController+FDFullscreenPopGesture.h"
+#elif __has_include(<FDFullscreenPopGesture/UINavigationController+FDFullscreenPopGesture.h>)
+#import <FDFullscreenPopGesture/UINavigationController+FDFullscreenPopGesture.h>
+#endif
+
+static const void *kRAApplyingChromeLayoutKey = &kRAApplyingChromeLayoutKey;
+static const void *kRATempInteractivePopDisabledKey = &kRATempInteractivePopDisabledKey;
+static const void *kRADidAttachPopTargetKey = &kRADidAttachPopTargetKey;
+
+@interface UIViewController (RANavigationBarInternal)
+- (void)ra_setNavigationBar:(nullable RANavigationProxyBar *)bar;
+@end
+
+#pragma mark - Fullscreen pop
+
+@interface RANavigationController (GesturePrivate)
+@property (nonatomic, assign, readonly) BOOL ra_interactivePopAllowed;
+- (BOOL)ra_isTransitioning;
+@end
+
+@interface RANavigationPopGestureDelegateProxy : NSObject <UIGestureRecognizerDelegate>
+@property (nonatomic, weak) RANavigationController *navigationController;
+@end
+
+@implementation RANavigationPopGestureDelegateProxy
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer
+{
+    RANavigationController *nav = self.navigationController;
+    if (!nav || nav.viewControllers.count <= 1) {
+        return NO;
+    }
+    if (!nav.ra_interactivePopAllowed || [nav ra_isTransitioning]) {
+        return NO;
+    }
+    UIViewController *topVC = nav.topViewController;
+    if (!topVC || topVC.ra_interactivePopDisabled) {
+        return NO;
+    }
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    if (topVC.fd_interactivePopDisabled) {
+        return NO;
+    }
+#endif
+    if (![gestureRecognizer isKindOfClass:[UIPanGestureRecognizer class]]) {
+        return YES;
+    }
+
+    UIPanGestureRecognizer *pan = (UIPanGestureRecognizer *)gestureRecognizer;
+    CGPoint translation = [pan translationInView:pan.view];
+    CGPoint velocity = [pan velocityInView:pan.view];
+    BOOL movingRight = (translation.x > 0.0) || (translation.x == 0.0 && velocity.x > 0.0);
+    if (!movingRight) {
+        return NO;
+    }
+    if (fabs(translation.y) > fabs(translation.x) && fabs(velocity.y) > fabs(velocity.x)) {
+        return NO;
+    }
+
+    CGPoint location = [pan locationInView:nav.view];
+    UIView *hitView = [nav.view hitTest:location withEvent:nil];
+    for (UIView *view = hitView; view && view != nav.view; view = view.superview) {
+        if ([view isKindOfClass:[UISlider class]] || [view isKindOfClass:[UISwitch class]]) {
+            return NO;
+        }
+        if (![view isKindOfClass:[UIScrollView class]]) {
+            continue;
+        }
+        UIScrollView *scroll = (UIScrollView *)view;
+        if (!scroll.isScrollEnabled || scroll.contentSize.width <= CGRectGetWidth(scroll.bounds) + 1.0) {
+            continue;
+        }
+        CGFloat minOffsetX = -scroll.adjustedContentInset.left;
+        if (scroll.contentOffset.x > minOffsetX + 1.0) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+@end
+
+#pragma mark - Delegate forwarding
+
+static BOOL RANavigationForwardsDelegateSelector(SEL selector)
+{
+    return selector == @selector(navigationController:animationControllerForOperation:fromViewController:toViewController:)
+        || selector == @selector(navigationController:interactionControllerForAnimationController:)
+        || selector == @selector(navigationControllerPreferredInterfaceOrientationForPresentation:)
+        || selector == @selector(navigationControllerSupportedInterfaceOrientations:);
+}
+
+@interface RANavigationController ()
+@property (nonatomic, assign) BOOL ra_didCommonInit;
+@property (nonatomic, strong) RANavigationPopGestureDelegateProxy *ra_popDelegateProxy;
+@property (nonatomic, weak) id<UINavigationControllerDelegate> ra_forwardingDelegate;
+#if !RANAV_HAS_FD_FULLSCREEN_POP
+@property (nonatomic, strong) UIPanGestureRecognizer *ra_builtinFullscreenPopPan;
+#endif
+@end
 
 @implementation RANavigationController
 
-- (instancetype)initWithRootViewController:(UIViewController *)rootViewController
+- (void)ra_commonInit
 {
-    self = [super initWithRootViewController:rootViewController];
-    if (self) {
-        [self ra_commonInit];
+    if (self.ra_didCommonInit) {
+        return;
     }
-    return self;
+    self.ra_didCommonInit = YES;
+    _ra_heightStrategy = RANavigationHeightStrategyStatusPlus44;
+    _ra_customChromeContentHeight = 44.0;
+    _ra_liquidGlassMode = RANavigationLiquidGlassModeDisabled;
+    [super setDelegate:self];
 }
 
 - (instancetype)initWithNavigationBarClass:(Class)navigationBarClass toolbarClass:(Class)toolbarClass
@@ -32,97 +148,293 @@
     return self;
 }
 
-- (void)ra_commonInit
+- (instancetype)initWithCoder:(NSCoder *)coder
 {
-    self.delegate = self;
-    _ra_heightStrategy = RANavigationHeightStrategyStatusPlus44;
-    _ra_customChromeContentHeight = 44.0;
-    _ra_liquidGlassMode = RANavigationLiquidGlassModeDisabled;
+    self = [super initWithCoder:coder];
+    if (self) {
+        [self ra_commonInit];
+    }
+    return self;
+}
+
+- (void)setDelegate:(id<UINavigationControllerDelegate>)delegate
+{
+    if (delegate == self || delegate == nil) {
+        self.ra_forwardingDelegate = nil;
+    } else {
+        self.ra_forwardingDelegate = delegate;
+    }
+    [super setDelegate:self];
+}
+
+- (void)setRa_heightStrategy:(RANavigationHeightStrategy)ra_heightStrategy
+{
+    if (_ra_heightStrategy == ra_heightStrategy) {
+        return;
+    }
+    _ra_heightStrategy = ra_heightStrategy;
+    [self ra_reapplyChromeConfigurationToStack];
+}
+
+- (void)setRa_customChromeContentHeight:(CGFloat)ra_customChromeContentHeight
+{
+    if (fabs(_ra_customChromeContentHeight - ra_customChromeContentHeight) < 0.5) {
+        return;
+    }
+    _ra_customChromeContentHeight = ra_customChromeContentHeight;
+    [self ra_reapplyChromeConfigurationToStack];
+}
+
+- (void)setRa_liquidGlassMode:(RANavigationLiquidGlassMode)ra_liquidGlassMode
+{
+    if (_ra_liquidGlassMode == ra_liquidGlassMode) {
+        return;
+    }
+    _ra_liquidGlassMode = ra_liquidGlassMode;
+    // Liquid Glass geometry is taller; keep classic height unless the host opted into System/Custom.
+    if (RANavigationLiquidGlassModeIsActive(ra_liquidGlassMode) &&
+        _ra_heightStrategy == RANavigationHeightStrategyStatusPlus44) {
+        // Leave StatusPlus44 as an explicit classic lock; hosts that want 54 should set System.
+    }
+    [self ra_reapplyChromeConfigurationToStack];
+}
+
+- (void)ra_reapplyChromeConfigurationToStack
+{
+    if (!self.isViewLoaded) {
+        return;
+    }
+    for (UIViewController *vc in self.viewControllers) {
+        NSUInteger idx = [self.viewControllers indexOfObject:vc];
+        BOOL isRoot = (idx == 0);
+        [self ra_prepareNavigationChromeForViewController:vc
+                                                   isRoot:isRoot
+                                              applyLayout:YES
+                                         allowScrollClamp:YES
+                                           transitionSafe:NO];
+    }
+}
+
+- (BOOL)respondsToSelector:(SEL)aSelector
+{
+    if (RANavigationForwardsDelegateSelector(aSelector)) {
+        return [self.ra_forwardingDelegate respondsToSelector:aSelector];
+    }
+    return [super respondsToSelector:aSelector];
+}
+
+- (BOOL)ra_interactivePopAllowed
+{
+    UIViewController *top = self.topViewController;
+    if (!top) {
+        return NO;
+    }
+    return ![objc_getAssociatedObject(top, kRATempInteractivePopDisabledKey) boolValue];
 }
 
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    [self setNavigationBarHidden:YES animated:NO];
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    self.fd_viewControllerBasedNavigationBarAppearanceEnabled = NO;
+#endif
+    self.view.backgroundColor = [UIColor whiteColor];
+    [self ra_enforceSystemNavigationBarHidden];
+    [self ra_installSingleFullscreenPopGestureIfNeeded];
+    [self ra_updateInteractivePopGestures];
+
+    UIViewController *top = self.topViewController;
+    if (top) {
+        [self ra_prepareNavigationChromeForViewController:top
+                                                   isRoot:(self.viewControllers.count <= 1)
+                                              applyLayout:YES
+                                         allowScrollClamp:YES
+                                           transitionSafe:NO];
+    }
 }
 
-#pragma mark - Proxy access
+- (void)viewWillAppear:(BOOL)animated
+{
+    [super viewWillAppear:animated];
+    [self ra_enforceSystemNavigationBarHidden];
+    UIViewController *top = self.topViewController;
+    if (top && !self.transitionCoordinator.isInteractive) {
+        [self ra_prepareNavigationChromeForViewController:top
+                                                   isRoot:(self.viewControllers.count <= 1)
+                                              applyLayout:YES
+                                         allowScrollClamp:YES
+                                           transitionSafe:NO];
+    }
+    [self ra_installSingleFullscreenPopGestureIfNeeded];
+    [self ra_updateInteractivePopGestures];
+}
 
-- (RANavigationProxyBar *)ra_navigationProxyBar
+#pragma mark - Public
+
+- (nullable RANavigationProxyBar *)ra_navigationProxyBar
 {
     return self.topViewController.ra_navigationBar;
 }
 
-- (RANavigationProxyBar *)ra_navigationBarForViewController:(UIViewController *)vc
+- (nullable RANavigationProxyBar *)ra_navigationBarForViewController:(UIViewController *)vc
 {
     return vc.ra_navigationBar;
 }
 
-- (void)ra_ensureProxyBarForViewController:(UIViewController *)vc
-{
-    if (!vc || [vc ra_ownsNavigationChrome] || !vc.isViewLoaded) {
-        return;
-    }
-    RANavigationProxyBar *bar = vc.ra_navigationBar;
-    if (!bar) {
-        bar = [[RANavigationProxyBar alloc] initWithFrame:CGRectZero];
-        objc_setAssociatedObject(vc, @selector(ra_navigationBar), bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    bar.heightStrategy = self.ra_heightStrategy;
-    bar.customContentHeight = self.ra_customChromeContentHeight;
-    bar.liquidGlassMode = self.ra_liquidGlassMode;
-    [bar ra_setBarBackgroundColor:[vc ra_navigationProxyBarBackgroundColor]];
-    [bar ra_layoutInHostView:vc.view];
-    [bar ra_bindToViewController:vc navigationController:self];
-    if (self.ra_liquidGlassMode == RANavigationLiquidGlassModeDisabled) {
-        for (UIBarButtonItem *item in vc.navigationItem.leftBarButtonItems ?: @[]) {
-            [item ra_disableLiquidGlassIfNeeded];
-        }
-        for (UIBarButtonItem *item in vc.navigationItem.rightBarButtonItems ?: @[]) {
-            [item ra_disableLiquidGlassIfNeeded];
-        }
-    }
-}
-
 - (void)ra_syncNavigationProxyForViewController:(UIViewController *)vc
 {
-    [self ra_ensureProxyBarForViewController:vc];
-    [self ra_syncNavigationProxyContentForViewController:vc transitionSafe:NO];
+    if (!vc) {
+        return;
+    }
+    NSUInteger index = [self.viewControllers indexOfObject:vc];
+    BOOL isRoot = (index == 0) || (index == NSNotFound && self.viewControllers.count == 0);
+    BOOL allowLayout = !self.transitionCoordinator.isInteractive;
+    [self ra_prepareNavigationChromeForViewController:vc
+                                               isRoot:isRoot
+                                          applyLayout:allowLayout
+                                     allowScrollClamp:allowLayout
+                                       transitionSafe:NO];
 }
 
 - (void)ra_syncNavigationProxyContentForViewController:(UIViewController *)vc
                                         transitionSafe:(BOOL)transitionSafe
 {
-    if (!vc || [vc ra_ownsNavigationChrome]) { return; }
-    RANavigationProxyBar *bar = vc.ra_navigationBar;
-    if (!bar) { return; }
-    BOOL canGoBack = self.viewControllers.count > 1;
-    [bar ra_applyNavigationItem:vc.navigationItem
-                      canGoBack:canGoBack
-                     backTarget:self
-                     backAction:@selector(ra_proxyBack:)
-                 transitionSafe:transitionSafe];
+    if (!vc) {
+        return;
+    }
+    NSUInteger index = [self.viewControllers indexOfObject:vc];
+    BOOL isRoot = (index == 0) || (index == NSNotFound && self.viewControllers.count == 0);
+    [self ra_prepareNavigationChromeForViewController:vc
+                                               isRoot:isRoot
+                                          applyLayout:NO
+                                     allowScrollClamp:NO
+                                       transitionSafe:transitionSafe];
 }
 
 - (void)ra_syncNavigationBarOnWillAppearForViewController:(UIViewController *)vc
 {
-    [self setNavigationBarHidden:YES animated:NO];
-    [self ra_syncNavigationProxyForViewController:vc];
+    if (!vc || [vc ra_ownsNavigationChrome]) {
+        return;
+    }
+    NSUInteger index = [self.viewControllers indexOfObject:vc];
+    BOOL isRoot = (index == 0) || (index == NSNotFound && self.viewControllers.count <= 1);
+    BOOL interactive = self.transitionCoordinator.isInteractive;
+    [self ra_prepareNavigationChromeForViewController:vc
+                                               isRoot:isRoot
+                                          applyLayout:!interactive
+                                     allowScrollClamp:!interactive
+                                       transitionSafe:NO];
 }
 
 - (void)ra_handleViewControllerDidLayoutSubviews:(UIViewController *)vc
 {
-    if (!vc || [vc ra_ownsNavigationChrome]) { return; }
+    if (!vc || !vc.isViewLoaded || [vc ra_ownsNavigationChrome]) {
+        return;
+    }
     RANavigationProxyBar *bar = vc.ra_navigationBar;
-    if (bar) {
+    if (bar && !bar.hidden) {
         [bar ra_layoutInHostView:vc.view];
+    }
+    if (self.transitionCoordinator.isInteractive || CGRectGetWidth(vc.view.bounds) < 1.0) {
+        return;
+    }
+    [self ra_applyContentLayoutUnderBarForViewController:vc
+                                        allowScrollClamp:YES
+                                     allowLayoutIfNeeded:NO];
+}
+
+#pragma mark - System bar
+
+- (void)ra_enforceSystemNavigationBarHidden
+{
+    [UINavigationBarAppearance ra_setChromeUnderlayColor:nil onNavigationBar:self.navigationBar];
+    if (!self.navigationBarHidden) {
+        [UIView performWithoutAnimation:^{
+            [super setNavigationBarHidden:YES animated:NO];
+        }];
+    }
+    if (self.navigationBar.alpha > 0.001) {
+        self.navigationBar.alpha = 0;
+    }
+    if (self.navigationBar.userInteractionEnabled) {
+        self.navigationBar.userInteractionEnabled = NO;
     }
 }
 
-- (void)ra_proxyBack:(id)sender
+- (void)setNavigationBarHidden:(BOOL)hidden animated:(BOOL)animated
 {
-    (void)sender;
-    [self popViewControllerAnimated:YES];
+    (void)hidden;
+    (void)animated;
+    [self ra_enforceSystemNavigationBarHidden];
+}
+
+- (void)setNavigationBarHidden:(BOOL)hidden
+{
+    (void)hidden;
+    [self ra_enforceSystemNavigationBarHidden];
+}
+
+#pragma mark - Stack
+
+- (void)ra_prepareDestinationBeforePush:(UIViewController *)viewController isRoot:(BOOL)isRoot
+{
+    if (!viewController) {
+        return;
+    }
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    viewController.fd_prefersNavigationBarHidden = YES;
+#endif
+    [self ra_enforceSystemNavigationBarHidden];
+    if ([viewController ra_ownsNavigationChrome]) {
+        [UIView performWithoutAnimation:^{
+            (void)viewController.view;
+        }];
+        return;
+    }
+    [UIView performWithoutAnimation:^{
+        (void)viewController.view;
+        CGRect containerBounds = self.view.bounds;
+        if (!CGRectIsEmpty(containerBounds) &&
+            !CGSizeEqualToSize(viewController.view.bounds.size, containerBounds.size)) {
+            viewController.view.frame = containerBounds;
+        }
+        [self ra_prepareNavigationChromeForViewController:viewController
+                                                   isRoot:isRoot
+                                              applyLayout:YES
+                                         allowScrollClamp:YES
+                                           transitionSafe:NO];
+    }];
+}
+
+- (void)pushViewController:(UIViewController *)viewController animated:(BOOL)animated
+{
+    if (!viewController || [self.viewControllers containsObject:viewController]) {
+        return;
+    }
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    self.fd_viewControllerBasedNavigationBarAppearanceEnabled = NO;
+#endif
+    [self ra_prepareDestinationBeforePush:viewController isRoot:(self.viewControllers.count == 0)];
+    [super pushViewController:viewController animated:animated];
+    [self ra_installSingleFullscreenPopGestureIfNeeded];
+    [self ra_updateInteractivePopGestures];
+}
+
+- (void)setViewControllers:(NSArray<UIViewController *> *)viewControllers animated:(BOOL)animated
+{
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    self.fd_viewControllerBasedNavigationBarAppearanceEnabled = NO;
+    for (UIViewController *vc in viewControllers) {
+        vc.fd_prefersNavigationBarHidden = YES;
+    }
+#endif
+    UIViewController *top = viewControllers.lastObject;
+    if (top) {
+        [self ra_prepareDestinationBeforePush:top isRoot:(viewControllers.count <= 1)];
+    }
+    [super setViewControllers:viewControllers animated:animated];
+    [self ra_installSingleFullscreenPopGestureIfNeeded];
+    [self ra_updateInteractivePopGestures];
 }
 
 #pragma mark - UINavigationControllerDelegate
@@ -131,19 +443,539 @@
       willShowViewController:(UIViewController *)viewController
                     animated:(BOOL)animated
 {
-    (void)navigationController;
-    (void)animated;
-    [self setNavigationBarHidden:YES animated:NO];
-    [self ra_ensureProxyBarForViewController:viewController];
+    [self ra_enforceSystemNavigationBarHidden];
+
+    id<UIViewControllerTransitionCoordinator> coordinator = viewController.transitionCoordinator;
+    UIViewController *fromVC = [coordinator viewControllerForKey:UITransitionContextFromViewControllerKey];
+    BOOL isInteractive = coordinator.isInteractive;
+    if (fromVC && fromVC != viewController && !isInteractive) {
+        [fromVC.view endEditing:YES];
+    }
+
+    NSUInteger index = [self.viewControllers indexOfObject:viewController];
+    BOOL isRoot = (index == 0) || (index == NSNotFound && self.viewControllers.count <= 1);
+    if (isInteractive) {
+        if (![viewController ra_ownsNavigationChrome] && !viewController.ra_navigationBar) {
+            [self ra_prepareNavigationChromeForViewController:viewController
+                                                       isRoot:isRoot
+                                                  applyLayout:NO
+                                             allowScrollClamp:NO
+                                               transitionSafe:NO];
+        }
+    } else {
+        [self ra_prepareNavigationChromeForViewController:viewController
+                                                   isRoot:isRoot
+                                              applyLayout:YES
+                                         allowScrollClamp:YES
+                                           transitionSafe:NO];
+    }
+    [self ra_installSingleFullscreenPopGestureIfNeeded];
+    [self ra_updateInteractivePopGestures];
+
+    if (coordinator) {
+        __weak typeof(self) weakSelf = self;
+        __weak UIViewController *weakVC = viewController;
+        __weak UIViewController *weakFromVC = fromVC;
+        [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) {
+                return;
+            }
+            if (!context.isCancelled && weakFromVC && weakFromVC != weakVC) {
+                [weakFromVC.view endEditing:YES];
+            }
+            [self ra_updateInteractivePopGestures];
+            UIViewController *activeVC = context.isCancelled
+                ? (weakFromVC ?: self.topViewController)
+                : (self.topViewController ?: weakVC);
+            if (activeVC && ![activeVC ra_ownsNavigationChrome] && activeVC.isViewLoaded) {
+                [self ra_applyContentLayoutUnderBarForViewController:activeVC
+                                                    allowScrollClamp:YES
+                                                 allowLayoutIfNeeded:YES];
+            }
+        }];
+    }
+
+    id<UINavigationControllerDelegate> external = self.ra_forwardingDelegate;
+    if (external && [external respondsToSelector:_cmd]) {
+        [external navigationController:navigationController willShowViewController:viewController animated:animated];
+    }
 }
 
 - (void)navigationController:(UINavigationController *)navigationController
        didShowViewController:(UIViewController *)viewController
                     animated:(BOOL)animated
 {
-    (void)navigationController;
-    (void)animated;
-    [self ra_syncNavigationProxyForViewController:viewController];
+    [self ra_installSingleFullscreenPopGestureIfNeeded];
+    [self ra_updateInteractivePopGestures];
+    if (viewController && ![viewController ra_ownsNavigationChrome] && viewController.isViewLoaded) {
+        RANavigationProxyBar *bar = viewController.ra_navigationBar;
+        if (bar && !bar.hidden) {
+            [bar ra_layoutInHostView:viewController.view];
+        }
+        if (!self.transitionCoordinator.isInteractive) {
+            [self ra_applyContentLayoutUnderBarForViewController:viewController
+                                                allowScrollClamp:YES
+                                             allowLayoutIfNeeded:YES];
+        }
+    }
+    id<UINavigationControllerDelegate> external = self.ra_forwardingDelegate;
+    if (external && [external respondsToSelector:_cmd]) {
+        [external navigationController:navigationController didShowViewController:viewController animated:animated];
+    }
+}
+
+- (id<UIViewControllerAnimatedTransitioning>)navigationController:(UINavigationController *)navigationController
+                                  animationControllerForOperation:(UINavigationControllerOperation)operation
+                                               fromViewController:(UIViewController *)fromVC
+                                                 toViewController:(UIViewController *)toVC
+{
+    id<UINavigationControllerDelegate> external = self.ra_forwardingDelegate;
+    if ([external respondsToSelector:_cmd]) {
+        return [external navigationController:navigationController
+               animationControllerForOperation:operation
+                            fromViewController:fromVC
+                              toViewController:toVC];
+    }
+    return nil;
+}
+
+- (id<UIViewControllerInteractiveTransitioning>)navigationController:(UINavigationController *)navigationController
+                         interactionControllerForAnimationController:(id<UIViewControllerAnimatedTransitioning>)animationController
+{
+    id<UINavigationControllerDelegate> external = self.ra_forwardingDelegate;
+    if ([external respondsToSelector:_cmd]) {
+        return [external navigationController:navigationController
+          interactionControllerForAnimationController:animationController];
+    }
+    return nil;
+}
+
+- (UIInterfaceOrientation)navigationControllerPreferredInterfaceOrientationForPresentation:(UINavigationController *)navigationController
+{
+    id<UINavigationControllerDelegate> external = self.ra_forwardingDelegate;
+    if ([external respondsToSelector:_cmd]) {
+        return [external navigationControllerPreferredInterfaceOrientationForPresentation:navigationController];
+    }
+    UIViewController *top = self.topViewController;
+    return top ? [top preferredInterfaceOrientationForPresentation] : UIInterfaceOrientationPortrait;
+}
+
+- (UIInterfaceOrientationMask)navigationControllerSupportedInterfaceOrientations:(UINavigationController *)navigationController
+{
+    id<UINavigationControllerDelegate> external = self.ra_forwardingDelegate;
+    if ([external respondsToSelector:_cmd]) {
+        return [external navigationControllerSupportedInterfaceOrientations:navigationController];
+    }
+    UIViewController *top = self.topViewController;
+    return top ? [top supportedInterfaceOrientations] : UIInterfaceOrientationMaskAll;
+}
+
+#pragma mark - Chrome
+
+- (void)ra_prepareNavigationChromeForViewController:(UIViewController *)vc
+                                             isRoot:(BOOL)isRoot
+                                        applyLayout:(BOOL)applyLayout
+                                   allowScrollClamp:(BOOL)allowScrollClamp
+                                     transitionSafe:(BOOL)transitionSafe
+{
+    if (!vc) {
+        return;
+    }
+    if ([vc ra_ownsNavigationChrome]) {
+        RANavigationProxyBar *existingBar = vc.ra_navigationBar;
+        if (existingBar) {
+            [existingBar ra_detachHostedTitleViewForOwnedChrome];
+            existingBar.hidden = YES;
+            [existingBar removeFromSuperview];
+        }
+        return;
+    }
+
+    [UIView performWithoutAnimation:^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        if (!vc.isViewLoaded) {
+            (void)vc.view;
+        }
+        RANavigationProxyBar *bar = vc.ra_navigationBar;
+        if (!bar) {
+            bar = [[RANavigationProxyBar alloc] initWithFrame:CGRectZero];
+            [vc ra_setNavigationBar:bar];
+        }
+        bar.heightStrategy = self.ra_heightStrategy;
+        bar.customContentHeight = self.ra_customChromeContentHeight;
+        bar.liquidGlassMode = self.ra_liquidGlassMode;
+        [bar ra_bindToViewController:vc navigationController:self];
+        if (!isRoot) {
+            [self ra_installFlatBackIfNeededForViewController:vc isRoot:NO];
+        }
+        [self ra_disableLiquidGlassOnBarButtonsOfViewController:vc];
+        [bar ra_layoutInHostView:vc.view];
+        [bar ra_setBarBackgroundColor:[vc ra_navigationProxyBarBackgroundColor]];
+        [bar ra_applyNavigationItem:vc.navigationItem
+                          canGoBack:!isRoot
+                         backTarget:self
+                         backAction:@selector(ra_proxyBackAction)
+                     transitionSafe:transitionSafe];
+        bar.hidden = NO;
+        [CATransaction commit];
+    }];
+
+    if (applyLayout && !self.transitionCoordinator.isInteractive) {
+        [self ra_applyContentLayoutUnderBarForViewController:vc
+                                            allowScrollClamp:allowScrollClamp
+                                         allowLayoutIfNeeded:YES];
+    }
+}
+
+- (void)ra_applyContentLayoutUnderBarForViewController:(UIViewController *)vc
+                                      allowScrollClamp:(BOOL)allowScrollClamp
+                                   allowLayoutIfNeeded:(BOOL)allowLayoutIfNeeded
+{
+    if (!vc || !vc.isViewLoaded || [vc ra_ownsNavigationChrome]) {
+        return;
+    }
+    if ([objc_getAssociatedObject(vc, kRAApplyingChromeLayoutKey) boolValue]) {
+        return;
+    }
+    objc_setAssociatedObject(vc, kRAApplyingChromeLayoutKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    BOOL safeAreaChanged = [self ra_pinProxySafeAreaTopOnlyOnViewController:vc];
+    if (allowLayoutIfNeeded && safeAreaChanged) {
+        [UIView performWithoutAnimation:^{
+            [vc.view layoutIfNeeded];
+        }];
+    }
+
+    BOOL constraintsChanged = [self ra_alignTopPinnedNonListContentUnderProxyChromeForViewController:vc];
+    if (allowLayoutIfNeeded && constraintsChanged) {
+        [UIView performWithoutAnimation:^{
+            [vc.view layoutIfNeeded];
+        }];
+    }
+    if (allowScrollClamp) {
+        [self ra_clampScrollViewTopInsetsToChromeForViewController:vc];
+    }
+
+    RANavigationProxyBar *bar = vc.ra_navigationBar;
+    if (bar && !bar.hidden) {
+        [bar ra_layoutInHostView:vc.view];
+    }
+    objc_setAssociatedObject(vc, kRAApplyingChromeLayoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (BOOL)ra_pinProxySafeAreaTopOnlyOnViewController:(UIViewController *)vc
+{
+    if (!vc || !vc.isViewLoaded) {
+        return NO;
+    }
+    UIEdgeInsets insets = vc.additionalSafeAreaInsets;
+    CGFloat status = RANavigationBarStatusBarHeight();
+    CGFloat targetTop = [vc ra_navigationChromeHeight];
+    if (targetTop < 1.0) {
+        targetTop = status + 44.0;
+    }
+    CGFloat reported = vc.view.safeAreaInsets.top;
+    CGFloat baseTop;
+    if (reported < 0.5) {
+        baseTop = status;
+    } else {
+        baseTop = reported - insets.top;
+        if (baseTop < 1.0 || baseTop > status + 80.0) {
+            baseTop = status;
+        }
+    }
+    CGFloat needed = targetTop - baseTop;
+    if (fabs(insets.top - needed) > 0.5) {
+        insets.top = needed;
+        vc.additionalSafeAreaInsets = insets;
+        return YES;
+    }
+    return NO;
+}
+
+- (BOOL)ra_alignTopPinnedNonListContentUnderProxyChromeForViewController:(UIViewController *)vc
+{
+    if (!vc.isViewLoaded) {
+        return NO;
+    }
+    CGFloat top = [vc ra_navigationChromeHeight];
+    if (top < 1.0) {
+        return NO;
+    }
+    BOOL changed = NO;
+    RANavigationProxyBar *bar = vc.ra_navigationBar;
+    for (NSLayoutConstraint *constraint in vc.view.constraints) {
+        if (constraint.firstAttribute != NSLayoutAttributeTop ||
+            constraint.secondAttribute != NSLayoutAttributeTop) {
+            continue;
+        }
+        if (constraint.secondItem == vc.view) {
+            UIView *first = (UIView *)constraint.firstItem;
+            if (![first isKindOfClass:[UIView class]] || first.superview != vc.view || first == bar) {
+                continue;
+            }
+            if ([first isKindOfClass:[UITableView class]] || [first isKindOfClass:[UICollectionView class]]) {
+                continue;
+            }
+            if (constraint.constant < top - 0.5) {
+                constraint.constant = top;
+                changed = YES;
+            }
+        } else if (constraint.firstItem == vc.view) {
+            UIView *second = (UIView *)constraint.secondItem;
+            if (![second isKindOfClass:[UIView class]] || second.superview != vc.view || second == bar) {
+                continue;
+            }
+            if ([second isKindOfClass:[UITableView class]] || [second isKindOfClass:[UICollectionView class]]) {
+                continue;
+            }
+            if (constraint.constant > -top + 0.5) {
+                constraint.constant = -top;
+                changed = YES;
+            }
+        }
+    }
+    return changed;
+}
+
+- (void)ra_clampScrollViewTopInsetsToChromeForViewController:(UIViewController *)vc
+{
+    if (!vc || !vc.isViewLoaded) {
+        return;
+    }
+    CGFloat chrome = [vc ra_navigationChromeHeight];
+    NSMutableArray<UIScrollView *> *scrolls = [NSMutableArray array];
+    for (UIView *subview in vc.view.subviews) {
+        if ([subview isKindOfClass:[UIScrollView class]]) {
+            [scrolls addObject:(UIScrollView *)subview];
+        }
+    }
+    for (NSString *key in @[ @"tableView", @"collectionView", @"scrollView" ]) {
+        @try {
+            id value = [vc valueForKey:key];
+            if ([value isKindOfClass:[UIScrollView class]] && ![scrolls containsObject:value]) {
+                [scrolls addObject:value];
+            }
+        } @catch (__unused NSException *exception) {
+        }
+    }
+
+    [UIView performWithoutAnimation:^{
+        for (UIScrollView *scroll in scrolls) {
+            if (CGRectIsEmpty(scroll.bounds)) {
+                continue;
+            }
+            CGRect frameInVC = [scroll convertRect:scroll.bounds toView:vc.view];
+            CGFloat top = CGRectGetMinY(frameInVC);
+            CGFloat desiredTopInset = MAX(0, chrome - top);
+            UIEdgeInsets inset = scroll.contentInset;
+            CGFloat adjustedTop = scroll.adjustedContentInset.top;
+            BOOL tooMuch = (adjustedTop > desiredTopInset + 0.5);
+            BOOL tooLittle = (adjustedTop < desiredTopInset - 0.5);
+            BOOL neverMismatch = (fabs(inset.top - desiredTopInset) > 0.5 &&
+                                  scroll.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever);
+            if (!tooMuch && !tooLittle && !neverMismatch) {
+                continue;
+            }
+            CGFloat oldAdjustedTop = adjustedTop;
+            BOOL wasNearTop = (scroll.contentOffset.y <= -oldAdjustedTop + 2.0);
+            scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+            inset = scroll.contentInset;
+            if (fabs(inset.top - desiredTopInset) > 0.5) {
+                inset.top = desiredTopInset;
+                scroll.contentInset = inset;
+            }
+            UIEdgeInsets indicator = scroll.verticalScrollIndicatorInsets;
+            if (fabs(indicator.top - desiredTopInset) > 0.5) {
+                indicator.top = desiredTopInset;
+                scroll.verticalScrollIndicatorInsets = indicator;
+            }
+            CGFloat newAdjustedTop = scroll.adjustedContentInset.top;
+            CGFloat delta = newAdjustedTop - oldAdjustedTop;
+            if (fabs(delta) > 0.5) {
+                scroll.contentOffset = CGPointMake(scroll.contentOffset.x, scroll.contentOffset.y - delta);
+            }
+            if (wasNearTop) {
+                CGFloat pinned = -desiredTopInset;
+                if (fabs(scroll.contentOffset.y - pinned) > 0.5) {
+                    scroll.contentOffset = CGPointMake(scroll.contentOffset.x, pinned);
+                }
+            }
+        }
+    }];
+}
+
+#pragma mark - Back items
+
+- (void)ra_proxyBackAction
+{
+    [self popViewControllerAnimated:YES];
+}
+
+- (void)ra_handleFlatBack
+{
+    [self ra_proxyBackAction];
+}
+
+- (void)ra_installFlatBackIfNeededForViewController:(UIViewController *)viewController isRoot:(BOOL)isRoot
+{
+    if (isRoot || [viewController ra_ownsNavigationChrome]) {
+        return;
+    }
+    UIBarButtonItem *existingLeft = viewController.navigationItem.leftBarButtonItem;
+    NSArray<UIBarButtonItem *> *existingLefts = viewController.navigationItem.leftBarButtonItems;
+    if (existingLeft.ra_isFlatBackItem) {
+        if (existingLeft.ra_isEdgeAligned) {
+            UIBarButtonItem *clean = [UIBarButtonItem ra_proxyBarBackItemWithTarget:self
+                                                                              action:@selector(ra_handleFlatBack)];
+            if (existingLefts.count > 1) {
+                NSMutableArray<UIBarButtonItem *> *lefts = [existingLefts mutableCopy];
+                lefts[0] = clean;
+                viewController.navigationItem.leftBarButtonItems = lefts;
+            } else {
+                viewController.navigationItem.leftBarButtonItem = clean;
+            }
+        } else if (self.ra_liquidGlassMode == RANavigationLiquidGlassModeDisabled) {
+            [existingLeft ra_disableLiquidGlassIfNeeded];
+        }
+        viewController.navigationItem.hidesBackButton = YES;
+        return;
+    }
+    if (existingLeft != nil || existingLefts.count > 0) {
+        return;
+    }
+    UIBarButtonItem *backItem = [UIBarButtonItem ra_proxyBarBackItemWithTarget:self
+                                                                        action:@selector(ra_handleFlatBack)];
+    viewController.navigationItem.hidesBackButton = YES;
+    viewController.navigationItem.leftBarButtonItem = backItem;
+}
+
+- (void)ra_disableLiquidGlassOnBarButtonsOfViewController:(UIViewController *)viewController
+{
+    if (!viewController || self.ra_liquidGlassMode != RANavigationLiquidGlassModeDisabled) {
+        return;
+    }
+    NSMutableArray<UIBarButtonItem *> *items = [NSMutableArray array];
+    if (viewController.navigationItem.leftBarButtonItem) {
+        [items addObject:viewController.navigationItem.leftBarButtonItem];
+    }
+    if (viewController.navigationItem.rightBarButtonItem) {
+        [items addObject:viewController.navigationItem.rightBarButtonItem];
+    }
+    if (viewController.navigationItem.leftBarButtonItems.count > 0) {
+        [items addObjectsFromArray:viewController.navigationItem.leftBarButtonItems];
+    }
+    if (viewController.navigationItem.rightBarButtonItems.count > 0) {
+        [items addObjectsFromArray:viewController.navigationItem.rightBarButtonItems];
+    }
+    for (UIBarButtonItem *item in items) {
+        [item ra_disableLiquidGlassIfNeeded];
+    }
+}
+
+#pragma mark - Gesture
+
+- (BOOL)ra_isTransitioning
+{
+    if (self.transitionCoordinator != nil) {
+        return YES;
+    }
+    @try {
+        if ([[self valueForKey:@"_isTransitioning"] boolValue]) {
+            return YES;
+        }
+    } @catch (__unused NSException *exception) {
+    }
+    return NO;
+}
+
+- (UIPanGestureRecognizer *)ra_fullscreenPopGestureRecognizer
+{
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    return self.fd_fullscreenPopGestureRecognizer;
+#else
+    if (!self.ra_builtinFullscreenPopPan) {
+        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] init];
+        pan.maximumNumberOfTouches = 1;
+        self.ra_builtinFullscreenPopPan = pan;
+    }
+    return self.ra_builtinFullscreenPopPan;
+#endif
+}
+
+- (void)ra_installSingleFullscreenPopGestureIfNeeded
+{
+    self.interactivePopGestureRecognizer.enabled = NO;
+    RANavigationBarSetInteractiveContentPopEnabled(self, NO);
+
+    UIView *gestureHostView = self.interactivePopGestureRecognizer.view;
+    UIPanGestureRecognizer *pan = [self ra_fullscreenPopGestureRecognizer];
+    if (!gestureHostView || !pan) {
+        return;
+    }
+    if (!self.ra_popDelegateProxy) {
+        self.ra_popDelegateProxy = [[RANavigationPopGestureDelegateProxy alloc] init];
+    }
+    self.ra_popDelegateProxy.navigationController = self;
+    if (pan.delegate != self.ra_popDelegateProxy) {
+        pan.delegate = self.ra_popDelegateProxy;
+    }
+    if (![gestureHostView.gestureRecognizers containsObject:pan]) {
+        [gestureHostView addGestureRecognizer:pan];
+    }
+    if ([objc_getAssociatedObject(pan, kRADidAttachPopTargetKey) boolValue]) {
+        return;
+    }
+    @try {
+        NSArray *internalTargets = [self.interactivePopGestureRecognizer valueForKey:@"targets"];
+        id internalTarget = [internalTargets.firstObject valueForKey:@"target"];
+        SEL internalAction = NSSelectorFromString(@"handleNavigationTransition:");
+        if (internalTarget && [internalTarget respondsToSelector:internalAction]) {
+            [pan removeTarget:nil action:NULL];
+            [pan addTarget:internalTarget action:internalAction];
+            objc_setAssociatedObject(pan, kRADidAttachPopTargetKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    } @catch (__unused NSException *exception) {
+    }
+}
+
+- (void)ra_updateInteractivePopGestures
+{
+    // Leave the pan enabled while a pop is in flight. UIKit can drop the stack to
+    // one controller before willShow; disabling the recognizer cancels that pop.
+    // gestureRecognizerShouldBegin: is what rejects a new pop.
+    self.interactivePopGestureRecognizer.enabled = NO;
+    RANavigationBarSetInteractiveContentPopEnabled(self, NO);
+    UIPanGestureRecognizer *pan = [self ra_fullscreenPopGestureRecognizer];
+    if (pan && !pan.enabled) {
+        pan.enabled = YES;
+    }
+}
+
+- (void)ra_setInteractivePopEnabled:(BOOL)enabled
+{
+    UIViewController *top = self.topViewController;
+    if (top) {
+        objc_setAssociatedObject(top,
+                                 kRATempInteractivePopDisabledKey,
+                                 enabled ? nil : @YES,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [self ra_updateInteractivePopGestures];
+}
+
+#pragma mark - Status bar
+
+- (UIViewController *)childViewControllerForStatusBarStyle
+{
+    return self.topViewController;
+}
+
+- (UIViewController *)childViewControllerForStatusBarHidden
+{
+    return self.topViewController;
 }
 
 @end

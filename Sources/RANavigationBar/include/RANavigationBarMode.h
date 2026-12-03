@@ -34,4 +34,10 @@ FOUNDATION_EXPORT CGFloat RANavigationContentRowHeight(RANavigationHeightStrateg
                                                        CGFloat customContentHeight,
                                                        CGFloat systemBarHeight);
 
+/// Whether Liquid Glass materials should be active for `mode` on the current OS.
+FOUNDATION_EXPORT BOOL RANavigationLiquidGlassModeIsActive(RANavigationLiquidGlassMode mode);
+
+/// Preferred content-row height when following system geometry (≈54 on iOS 26+ Liquid Glass, else 44).
+FOUNDATION_EXPORT CGFloat RANavigationPreferredSystemContentRowHeight(void);
+
 NS_ASSUME_NONNULL_END

@@ -4,14 +4,48 @@
 //
 
 #import "RANavigationBarMode.h"
+#import <UIKit/UIKit.h>
+
+CGFloat RANavigationPreferredSystemContentRowHeight(void)
+{
+    if (@available(iOS 26.0, *)) {
+        // System Liquid Glass navigation content row is taller than the classic 44pt bar.
+        return 54.0;
+    }
+    return 44.0;
+}
+
+BOOL RANavigationLiquidGlassModeIsActive(RANavigationLiquidGlassMode mode)
+{
+    switch (mode) {
+        case RANavigationLiquidGlassModeDisabled:
+            return NO;
+        case RANavigationLiquidGlassModeEnabled:
+            if (@available(iOS 26.0, *)) {
+                return YES;
+            }
+            return NO;
+        case RANavigationLiquidGlassModeSystem:
+            // Treat current OS default as Liquid Glass on iOS 26+ (independent of Info.plist compat key).
+            if (@available(iOS 26.0, *)) {
+                return YES;
+            }
+            return NO;
+    }
+    return NO;
+}
 
 CGFloat RANavigationContentRowHeight(RANavigationHeightStrategy strategy,
                                      CGFloat customContentHeight,
                                      CGFloat systemBarHeight)
 {
     switch (strategy) {
-        case RANavigationHeightStrategySystem:
-            return systemBarHeight > 0.0 ? systemBarHeight : 44.0;
+        case RANavigationHeightStrategySystem: {
+            if (systemBarHeight > 0.0) {
+                return systemBarHeight;
+            }
+            return RANavigationPreferredSystemContentRowHeight();
+        }
         case RANavigationHeightStrategyCustom:
             return customContentHeight > 0.0 ? customContentHeight : 44.0;
         case RANavigationHeightStrategyStatusPlus44:

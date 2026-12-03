@@ -22,6 +22,14 @@ public enum RALiquidGlass: Int {
     public var objcValue: RANavigationLiquidGlassMode {
         RANavigationLiquidGlassMode(rawValue: rawValue) ?? .disabled
     }
+
+    public var isActive: Bool {
+        RANavigationLiquidGlassModeIsActive(objcValue)
+    }
+}
+
+public var preferredSystemContentRowHeight: CGFloat {
+    RANavigationPreferredSystemContentRowHeight()
 }
 
 public extension RANavigationController {
@@ -44,5 +52,20 @@ public extension RANavigationController {
 public extension UIViewController {
     var navigationChromeHeight: CGFloat {
         ra_navigationChromeHeight()
+    }
+
+    var interactivePopDisabled: Bool {
+        get { ra_interactivePopDisabled }
+        set { ra_interactivePopDisabled = newValue }
+    }
+
+    func setupOpaqueSystemNavigationBar() {
+        ra_setupOpaqueSystemNavigationBar()
+    }
+}
+
+public extension UINavigationController {
+    func setInteractivePopEnabled(_ enabled: Bool) {
+        ra_setInteractivePopEnabled(enabled)
     }
 }

@@ -13,15 +13,26 @@
 
 | 能力 | 说明 |
 |------|------|
-| 高度 | 锁定经典 `状态栏 + 44`、跟随系统，或自定义内容行高度 |
-| 样式 | 不透明 / 透明 / 沉浸 / 页面自绘顶栏 |
-| Liquid Glass | 可开启材料与新几何；关闭时保持稳定自定义壳（不依赖 `UIDesignRequiresCompatibility`） |
+| 高度 | 锁定经典 `状态栏 + 44`、跟随系统（iOS 26+ 约 54），或自定义内容行高度 |
+| 样式 | 不透明 / 透明 / 沉浸（`ra_ownsNavigationChrome`） |
+| Liquid Glass | **Off**：不透明扁平壳 + 扁平按钮。**On/System**（iOS 26+）：清透栏玻璃 + `UIButtonConfiguration` 胶囊玻璃按钮。不依赖 `UIDesignRequiresCompatibility` |
+
+## 目录结构
+
+```
+Sources/RANavigationBar/          ObjC 核心（SPM + CocoaPods）
+Sources/RANavigationBarSwift/     Swift 便捷 API
+Examples/RANavigationBarDemo/     示例 App（本地 SPM）
+Docs/                             路线图（中/英）
+Package.swift
+RANavigationBar.podspec
+```
 
 ## 要求
 
 - iOS 13.0+
-- Xcode 15+
-- UIKit（Objective-C 或 Swift 工程）
+- Xcode 15+（体验 Liquid Glass 建议 Xcode 26+）
+- UIKit（Objective-C 或 Swift）
 
 ## 安装
 
@@ -31,7 +42,7 @@
 .package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.0")
 ```
 
-- ObjC / 共享核心：product `RANavigationBar`
+- 核心：product `RANavigationBar`
 - Swift 辅助：product `RANavigationBarSwift`
 
 ### CocoaPods
@@ -59,6 +70,13 @@ nav.ra_heightStrategy = RANavigationHeightStrategyStatusPlus44;
 CGFloat top = [self ra_navigationChromeHeight];
 ```
 
+改完 `navigationItem` 后如需立刻刷新：
+
+```objc
+[(RANavigationController *)self.navigationController
+    ra_syncNavigationProxyForViewController:self];
+```
+
 ## 快速开始（Swift）
 
 ```swift
@@ -70,16 +88,22 @@ nav.heightStrategy = .statusPlus44
 present(nav, animated: true)
 ```
 
+## 示例
+
+```bash
+open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
+```
+
+可切换 **Liquid Glass**（Off / On / System）与 **Height**（Status+44 / System / Custom）。  
+iOS 26+ 下 **On** 使用栏 `UIGlassEffect` + 胶囊玻璃按钮。
+
 ## 文档
 
 | 文档 | English | 简体中文 |
 |------|---------|----------|
 | 说明 | [README.md](README.md) | [README.zh-CN.md](README.zh-CN.md) |
 | 路线图 | [Docs/ROADMAP.md](Docs/ROADMAP.md) | [Docs/ROADMAP.zh-CN.md](Docs/ROADMAP.zh-CN.md) |
-
-## 当前状态
-
-先落地脚手架与公开 API；核心实现正从产品工程抽取并做开源级硬化。
+| 示例 | [Examples/RANavigationBarDemo/README.md](Examples/RANavigationBarDemo/README.md) | [Examples/RANavigationBarDemo/README.zh-CN.md](Examples/RANavigationBarDemo/README.zh-CN.md) |
 
 ## Topics
 

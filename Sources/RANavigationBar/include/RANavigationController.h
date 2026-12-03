@@ -4,13 +4,14 @@
 //
 
 #import <UIKit/UIKit.h>
-#import <RANavigationBar/RANavigationBarMode.h>
+#import "RANavigationBarMode.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class RANavigationProxyBar;
 
 /// Drop-in UINavigationController that hides the system bar and drives per-VC proxy chrome.
+/// This object stays the navigation delegate. An assigned delegate is forwarded after chrome updates.
 @interface RANavigationController : UINavigationController <UINavigationControllerDelegate>
 
 @property (nonatomic, assign) RANavigationHeightStrategy ra_heightStrategy;

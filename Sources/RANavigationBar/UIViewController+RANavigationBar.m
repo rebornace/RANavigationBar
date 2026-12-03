@@ -4,15 +4,78 @@
 //
 
 #import "UIViewController+RANavigationBar.h"
-#import "RANavigationProxyBar.h"
 #import "RANavigationController.h"
+#import "RANavigationProxyBar.h"
+#import "UIBarButtonItem+RANavigationBar.h"
+#import "UINavigationBarAppearance+RANavigationBar.h"
+#import "RANavigationBarUtilities.h"
+#import "RANavigationBarMode.h"
+
 #import <objc/runtime.h>
+
+#if __has_include("UINavigationController+FDFullscreenPopGesture.h") || __has_include(<FDFullscreenPopGesture/UINavigationController+FDFullscreenPopGesture.h>)
+#define RANAV_HAS_FD_FULLSCREEN_POP 1
+#else
+#define RANAV_HAS_FD_FULLSCREEN_POP 0
+#endif
+
+#if __has_include("UINavigationController+FDFullscreenPopGesture.h")
+#import "UINavigationController+FDFullscreenPopGesture.h"
+#elif __has_include(<FDFullscreenPopGesture/UINavigationController+FDFullscreenPopGesture.h>)
+#import <FDFullscreenPopGesture/UINavigationController+FDFullscreenPopGesture.h>
+#endif
+
+static const void *kRAViewControllerNavigationBarKey = &kRAViewControllerNavigationBarKey;
+static const void *kRAInteractivePopDisabledKey = &kRAInteractivePopDisabledKey;
+
+static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
+{
+    Method originalMethod = class_getInstanceMethod(cls, original);
+    Method swizzledMethod = class_getInstanceMethod(cls, swizzled);
+    if (!originalMethod || !swizzledMethod) {
+        return;
+    }
+    method_exchangeImplementations(originalMethod, swizzledMethod);
+}
+
+@interface UIViewController (RANavigationBarInternal)
+- (void)ra_setNavigationBar:(nullable RANavigationProxyBar *)bar;
+- (void)ra_applyNavigationBarButtonTitleStyle;
+@end
 
 @implementation UIViewController (RANavigationBar)
 
-- (RANavigationProxyBar *)ra_navigationBar
++ (void)load
 {
-    return objc_getAssociatedObject(self, @selector(ra_navigationBar));
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        RANavigationSwizzle(self, @selector(viewWillAppear:), @selector(ra_viewWillAppear:));
+        RANavigationSwizzle(self, @selector(viewWillDisappear:), @selector(ra_viewWillDisappear:));
+        RANavigationSwizzle(self, @selector(viewDidLayoutSubviews), @selector(ra_viewDidLayoutSubviews));
+    });
+}
+
+- (nullable RANavigationProxyBar *)ra_navigationBar
+{
+    return objc_getAssociatedObject(self, kRAViewControllerNavigationBarKey);
+}
+
+- (void)ra_setNavigationBar:(nullable RANavigationProxyBar *)bar
+{
+    objc_setAssociatedObject(self, kRAViewControllerNavigationBarKey, bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (void)setRa_interactivePopDisabled:(BOOL)ra_interactivePopDisabled
+{
+    objc_setAssociatedObject(self,
+                             kRAInteractivePopDisabledKey,
+                             ra_interactivePopDisabled ? @YES : nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (BOOL)ra_interactivePopDisabled
+{
+    return [objc_getAssociatedObject(self, kRAInteractivePopDisabledKey) boolValue];
 }
 
 - (BOOL)ra_prefersImmersiveNavigationBar
@@ -27,64 +90,182 @@
 
 - (CGFloat)ra_navigationChromeHeight
 {
-    if ([self ra_ownsNavigationChrome]) {
-        CGFloat status = 0.0;
-        if (@available(iOS 13.0, *)) {
-            status = self.view.window.windowScene.statusBarManager.statusBarFrame.size.height;
-        }
-        if (status < 1.0) { status = 20.0; }
-        return status + 44.0;
-    }
     RANavigationProxyBar *bar = self.ra_navigationBar;
-    if (bar) {
+    if (bar && !bar.hidden && bar.superview) {
         return bar.barHeight;
     }
+    CGFloat status = RANavigationBarStatusBarHeight();
     UINavigationController *nav = self.navigationController;
     if ([nav isKindOfClass:[RANavigationController class]]) {
         RANavigationController *raNav = (RANavigationController *)nav;
-        CGFloat status = 0.0;
-        if (@available(iOS 13.0, *)) {
-            status = self.view.window.windowScene.statusBarManager.statusBarFrame.size.height;
+        CGFloat systemBar = CGRectGetHeight(raNav.navigationBar.bounds);
+        if (systemBar < 1.0) {
+            systemBar = CGRectGetHeight(raNav.navigationBar.frame);
         }
-        if (status < 1.0) { status = 20.0; }
         CGFloat row = RANavigationContentRowHeight(raNav.ra_heightStrategy,
                                                    raNav.ra_customChromeContentHeight,
-                                                   44.0);
+                                                   systemBar);
         return status + row;
     }
-    CGFloat status = 0.0;
-    if (@available(iOS 13.0, *)) {
-        status = self.view.window.windowScene.statusBarManager.statusBarFrame.size.height;
+    if (!nav || nav.isNavigationBarHidden || [self ra_ownsNavigationChrome]) {
+        return status + 44.0;
     }
-    if (status < 1.0) { status = 20.0; }
-    return status + 44.0;
+    CGFloat barHeight = CGRectGetHeight(nav.navigationBar.bounds);
+    if (barHeight < 1.0) {
+        barHeight = CGRectGetHeight(nav.navigationBar.frame);
+    }
+    if (barHeight < 1.0) {
+        barHeight = 44.0;
+    }
+    return status + barHeight;
 }
 
 - (UIColor *)ra_navigationProxyBarBackgroundColor
 {
-    return UIColor.whiteColor;
+    return [UIColor whiteColor];
+}
+
+- (void)ra_setupOpaqueSystemNavigationBar
+{
+    [self ra_setupOpaqueSystemNavigationBarWithBackgroundColor:[UIColor whiteColor]
+                                                      tintColor:RANavigationBarTextColor()];
+}
+
+- (void)ra_setupOpaqueSystemNavigationBarWithBackgroundColor:(UIColor *)backgroundColor
+                                                    tintColor:(UIColor *)tintColor
+{
+    UIColor *barColor = backgroundColor ?: [UIColor whiteColor];
+    UIColor *tint = tintColor ?: RANavigationBarTextColor();
+    UIBarButtonItem *backItem = [[UIBarButtonItem alloc] initWithTitle:@""
+                                                                 style:UIBarButtonItemStylePlain
+                                                                target:nil
+                                                                action:nil];
+    self.navigationItem.backBarButtonItem = backItem;
+
+    UINavigationBar *navigationBar = self.navigationController.navigationBar;
+    if (!navigationBar || [self.navigationController isKindOfClass:[RANavigationController class]]) {
+        return;
+    }
+
+    UIImage *backImage = RANavigationBarBackImage();
+    navigationBar.backIndicatorImage = backImage;
+    navigationBar.backIndicatorTransitionMaskImage = backImage;
+    navigationBar.shadowImage = [[UIImage alloc] init];
+    navigationBar.barTintColor = barColor;
+    navigationBar.tintColor = tint;
+    navigationBar.translucent = NO;
+    navigationBar.titleTextAttributes = @{ NSForegroundColorAttributeName: tint };
+    navigationBar.backgroundColor = barColor;
+
+    UINavigationBarAppearance *appearance =
+        [UINavigationBarAppearance ra_opaqueAppearanceWithBackgroundColor:barColor
+                                                                tintColor:tint
+                                                              shadowColor:barColor];
+    [UINavigationBarAppearance ra_applyAppearance:appearance
+                                  toNavigationBar:navigationBar
+                                      translucent:NO];
 }
 
 - (void)ra_alignSubviewTopToChrome:(UIView *)subview
 {
-    if (!subview) { return; }
+    if (!subview || subview.superview != self.view) {
+        return;
+    }
     CGFloat top = [self ra_navigationChromeHeight];
+    if (top < 1.0) {
+        top = self.view.safeAreaInsets.top;
+    }
     [self ra_setViewTopConstraintConstant:top forSubview:subview];
 }
 
 - (BOOL)ra_setViewTopConstraintConstant:(CGFloat)constant forSubview:(UIView *)subview
 {
-    if (!subview || !self.isViewLoaded) { return NO; }
-    for (NSLayoutConstraint *c in self.view.constraints) {
-        BOOL involves = (c.firstItem == subview || c.secondItem == subview);
-        if (!involves) { continue; }
-        BOOL isTop = (c.firstAttribute == NSLayoutAttributeTop ||
-                      c.secondAttribute == NSLayoutAttributeTop);
-        if (!isTop) { continue; }
-        c.constant = constant;
-        return YES;
+    if (!subview || subview.superview != self.view) {
+        return NO;
+    }
+    for (NSLayoutConstraint *constraint in self.view.constraints) {
+        if (constraint.firstItem == subview &&
+            constraint.firstAttribute == NSLayoutAttributeTop &&
+            constraint.secondItem == self.view &&
+            constraint.secondAttribute == NSLayoutAttributeTop) {
+            if (fabs(constraint.constant - constant) > 0.5) {
+                constraint.constant = constant;
+            }
+            return YES;
+        }
     }
     return NO;
+}
+
+- (void)ra_viewDidLayoutSubviews
+{
+    [self ra_viewDidLayoutSubviews];
+    RANavigationProxyBar *bar = self.ra_navigationBar;
+    if (bar && !bar.hidden) {
+        [bar ra_layoutInHostView:self.view];
+    }
+    UINavigationController *nav = self.navigationController;
+    if ([nav isKindOfClass:[RANavigationController class]] && self.parentViewController == nav) {
+        [(RANavigationController *)nav ra_handleViewControllerDidLayoutSubviews:self];
+    }
+}
+
+- (void)ra_viewWillDisappear:(BOOL)animated
+{
+    [self ra_viewWillDisappear:animated];
+    if (!self.isViewLoaded) {
+        return;
+    }
+    BOOL ownsProxy = (self.ra_navigationBar != nil) ||
+        [self.navigationController isKindOfClass:[RANavigationController class]];
+    if (!ownsProxy || !(self.isMovingFromParentViewController || self.isBeingDismissed)) {
+        return;
+    }
+    [self.view endEditing:YES];
+    if (!self.navigationController.transitionCoordinator.isInteractive) {
+        [self.navigationController.view endEditing:YES];
+    }
+}
+
+- (void)ra_viewWillAppear:(BOOL)animated
+{
+    [self ra_viewWillAppear:animated];
+    UINavigationController *nav = self.navigationController;
+    if (![nav isKindOfClass:[RANavigationController class]] || self.parentViewController != nav) {
+        return;
+    }
+    [UIView performWithoutAnimation:^{
+        [self ra_applyNavigationBarButtonTitleStyle];
+    }];
+    [(RANavigationController *)nav ra_syncNavigationBarOnWillAppearForViewController:self];
+}
+
+- (void)ra_applyNavigationBarButtonTitleStyle
+{
+    BOOL suppressGlass = YES;
+    if ([self.navigationController isKindOfClass:[RANavigationController class]]) {
+        RANavigationController *raNav = (RANavigationController *)self.navigationController;
+        suppressGlass = (raNav.ra_liquidGlassMode == RANavigationLiquidGlassModeDisabled);
+    }
+    NSMutableArray<UIBarButtonItem *> *items = [NSMutableArray array];
+    if (self.navigationItem.leftBarButtonItem) {
+        [items addObject:self.navigationItem.leftBarButtonItem];
+    }
+    if (self.navigationItem.rightBarButtonItem) {
+        [items addObject:self.navigationItem.rightBarButtonItem];
+    }
+    if (self.navigationItem.leftBarButtonItems.count > 0) {
+        [items addObjectsFromArray:self.navigationItem.leftBarButtonItems];
+    }
+    if (self.navigationItem.rightBarButtonItems.count > 0) {
+        [items addObjectsFromArray:self.navigationItem.rightBarButtonItems];
+    }
+    for (UIBarButtonItem *item in items) {
+        [item ra_applyDefaultTitleStyle];
+        if (suppressGlass) {
+            [item ra_disableLiquidGlassIfNeeded];
+        }
+    }
 }
 
 @end
@@ -93,7 +274,25 @@
 
 - (void)ra_setInteractivePopEnabled:(BOOL)enabled
 {
-    self.interactivePopGestureRecognizer.enabled = enabled;
+    BOOL canPop = enabled && (self.viewControllers.count > 1);
+    UIPanGestureRecognizer *fullscreenPan = nil;
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    fullscreenPan = self.fd_fullscreenPopGestureRecognizer;
+#endif
+    BOOL installed = fullscreenPan &&
+        [self.interactivePopGestureRecognizer.view.gestureRecognizers containsObject:fullscreenPan];
+    if (installed) {
+        self.interactivePopGestureRecognizer.enabled = NO;
+        RANavigationBarSetInteractiveContentPopEnabled(self, NO);
+        BOOL active = (fullscreenPan.state == UIGestureRecognizerStateBegan ||
+                       fullscreenPan.state == UIGestureRecognizerStateChanged);
+        if (!active) {
+            fullscreenPan.enabled = canPop;
+        }
+    } else {
+        self.interactivePopGestureRecognizer.enabled = canPop;
+        RANavigationBarSetInteractiveContentPopEnabled(self, canPop);
+    }
 }
 
 @end

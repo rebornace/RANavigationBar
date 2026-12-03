@@ -1,0 +1,291 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B14CD71109024AEE8BBEC4C1 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC8474FE219416B96B90A7C /* AppDelegate.swift */; };
+		B14CD71109024AEE8BBEC4C2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC8474FE219416B96B90A7D /* SceneDelegate.swift */; };
+		B14CD71109024AEE8BBEC4C3 /* DemoRootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 247F7AA928FA446492EA1B25 /* DemoRootViewController.swift */; };
+		B14CD71109024AEE8BBEC4C4 /* DemoDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E59B566E9B458D95798FDD /* DemoDetailViewController.swift */; };
+		D2A52BFE97C54DE09D3F3DFF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3E6D2F9D425C42BEACA8D016 /* Assets.xcassets */; };
+		42BD509D3C52446F8CED27FB /* RANavigationBar in Frameworks */ = {isa = PBXBuildFile; productRef = 42BD509D3C52446F8CED27F1 /* RANavigationBar */; };
+		42BD509D3C52446F8CED27FC /* RANavigationBarSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 42BD509D3C52446F8CED27F2 /* RANavigationBarSwift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		2E77BC7ADC9447EAAA6057C3 /* RANavigationBarDemo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RANavigationBarDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AFC8474FE219416B96B90A7C /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		AFC8474FE219416B96B90A7D /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		247F7AA928FA446492EA1B25 /* DemoRootViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoRootViewController.swift; sourceTree = "<group>"; };
+		D1E59B566E9B458D95798FDD /* DemoDetailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoDetailViewController.swift; sourceTree = "<group>"; };
+		046042C941DD42B98FF696B1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		3E6D2F9D425C42BEACA8D016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		9ABBB22A7E334763BA6A3D45 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				42BD509D3C52446F8CED27FB /* RANavigationBar in Frameworks */,
+				42BD509D3C52446F8CED27FC /* RANavigationBarSwift in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3A51EF984AEF461BB3F9FC80 = {
+			isa = PBXGroup;
+			children = (
+				8D09CB0E41D54B1BAA3B6949 /* RANavigationBarDemo */,
+				4A1A481B40A440AD89A8138F /* Products */,
+				9EB717D4ABF14957A0CB1C8F /* Frameworks */,
+			);
+			sourceTree = "<group>";
+		};
+		8D09CB0E41D54B1BAA3B6949 /* RANavigationBarDemo */ = {
+			isa = PBXGroup;
+			children = (
+				AFC8474FE219416B96B90A7C /* AppDelegate.swift */,
+				AFC8474FE219416B96B90A7D /* SceneDelegate.swift */,
+				247F7AA928FA446492EA1B25 /* DemoRootViewController.swift */,
+				D1E59B566E9B458D95798FDD /* DemoDetailViewController.swift */,
+				3E6D2F9D425C42BEACA8D016 /* Assets.xcassets */,
+				046042C941DD42B98FF696B1 /* Info.plist */,
+			);
+			path = RANavigationBarDemo;
+			sourceTree = "<group>";
+		};
+		4A1A481B40A440AD89A8138F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2E77BC7ADC9447EAAA6057C3 /* RANavigationBarDemo.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9EB717D4ABF14957A0CB1C8F /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A4A5D1969D974CA5B9AE9DEF /* RANavigationBarDemo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F251731983D04EC099576638 /* Build configuration list for PBXNativeTarget "RANavigationBarDemo" */;
+			buildPhases = (
+				EAA3D8BAA875485D9B1E403D /* Sources */,
+				9ABBB22A7E334763BA6A3D45 /* Frameworks */,
+				DE54CDC302A44E4CBEFF1ABD /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RANavigationBarDemo;
+			packageProductDependencies = (
+				42BD509D3C52446F8CED27F1 /* RANavigationBar */,
+				42BD509D3C52446F8CED27F2 /* RANavigationBarSwift */,
+			);
+			productName = RANavigationBarDemo;
+			productReference = 2E77BC7ADC9447EAAA6057C3 /* RANavigationBarDemo.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		58A89757632440648871EFDC /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A4A5D1969D974CA5B9AE9DEF = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 8DFCB35B9C4A44D8937B7771 /* Build configuration list for PBXProject "RANavigationBarDemo" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = 3A51EF984AEF461BB3F9FC80;
+			packageReferences = (
+				21739014A3BC4FDA89774521 /* XCLocalSwiftPackageReference "../../" */,
+			);
+			productRefGroup = 4A1A481B40A440AD89A8138F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A4A5D1969D974CA5B9AE9DEF /* RANavigationBarDemo */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DE54CDC302A44E4CBEFF1ABD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D2A52BFE97C54DE09D3F3DFF /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		EAA3D8BAA875485D9B1E403D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B14CD71109024AEE8BBEC4C1 /* AppDelegate.swift in Sources */,
+				B14CD71109024AEE8BBEC4C2 /* SceneDelegate.swift in Sources */,
+				B14CD71109024AEE8BBEC4C3 /* DemoRootViewController.swift in Sources */,
+				B14CD71109024AEE8BBEC4C4 /* DemoDetailViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		923064EA183044C490D2B377 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		E7AAD81D0828409BB1EE8D33 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		77A18948C5B049848D17A670 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = RANavigationBarDemo/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rebornace.RANavigationBarDemo;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A5078D54758245EC958B6C3E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = RANavigationBarDemo/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rebornace.RANavigationBarDemo;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		8DFCB35B9C4A44D8937B7771 /* Build configuration list for PBXProject "RANavigationBarDemo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				923064EA183044C490D2B377 /* Debug */,
+				E7AAD81D0828409BB1EE8D33 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F251731983D04EC099576638 /* Build configuration list for PBXNativeTarget "RANavigationBarDemo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				77A18948C5B049848D17A670 /* Debug */,
+				A5078D54758245EC958B6C3E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		21739014A3BC4FDA89774521 /* XCLocalSwiftPackageReference "../../" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		42BD509D3C52446F8CED27F1 /* RANavigationBar */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RANavigationBar;
+		};
+		42BD509D3C52446F8CED27F2 /* RANavigationBarSwift */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RANavigationBarSwift;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 58A89757632440648871EFDC /* Project object */;
+}

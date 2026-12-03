@@ -25,6 +25,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// Proxy bar background. Default white; return clearColor to show page background.
 - (UIColor *)ra_navigationProxyBarBackgroundColor;
 
+/// Per-controller interactive-pop lock. Honored by the built-in pan and by FDFullscreenPopGesture when linked.
+@property (nonatomic, assign) BOOL ra_interactivePopDisabled;
+
+/// Opaque system bar for a stack that is not using RANavigationController.
+/// No-op inside RANavigationController; that class keeps the system bar hidden.
+- (void)ra_setupOpaqueSystemNavigationBar;
+- (void)ra_setupOpaqueSystemNavigationBarWithBackgroundColor:(UIColor *)backgroundColor
+                                                    tintColor:(nullable UIColor *)tintColor;
+
 - (void)ra_alignSubviewTopToChrome:(UIView *)subview;
 - (BOOL)ra_setViewTopConstraintConstant:(CGFloat)constant forSubview:(UIView *)subview;
 
@@ -32,7 +41,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UINavigationController (RANavigationInteractivePop)
 
-/// Unified interactive-pop toggle (system full-screen gesture on iOS 26+, FD-style elsewhere when present).
+/// Turns interactive pop on or off.
+/// RANavigationController keeps one fullscreen pan installed and decides in its gesture delegate.
+/// Other navigation controllers toggle FD's pan when that pod is linked, otherwise the system edge pan.
 - (void)ra_setInteractivePopEnabled:(BOOL)enabled;
 
 @end

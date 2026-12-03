@@ -13,15 +13,26 @@ Most navigation libraries either follow the system Liquid Glass geometry or only
 
 | Capability | Description |
 |------------|-------------|
-| Height | Lock classic `status + 44`, follow system, or supply a custom value |
-| Style | Opaque / clear / immersive / own-chrome pages |
-| Liquid Glass | Opt-in material + geometry; opt-out stays on stable custom chrome (not tied to `UIDesignRequiresCompatibility`) |
+| Height | Lock classic `status + 44`, follow system (~54 on iOS 26+), or supply a custom content-row height |
+| Style | Opaque / clear / immersive (`ra_ownsNavigationChrome`) |
+| Liquid Glass | **Off**: flat opaque chrome + flat buttons. **On/System** (iOS 26+): clear bar glass + `UIButtonConfiguration` glass capsules. Independent of `UIDesignRequiresCompatibility` |
+
+## Project layout
+
+```
+Sources/RANavigationBar/          ObjC core (SPM + CocoaPods)
+Sources/RANavigationBarSwift/     Swift convenience API
+Examples/RANavigationBarDemo/     Sample app (local SPM)
+Docs/                             Roadmap (EN / 中文)
+Package.swift
+RANavigationBar.podspec
+```
 
 ## Requirements
 
 - iOS 13.0+
-- Xcode 15+
-- UIKit (Objective-C or Swift projects)
+- Xcode 15+ (Xcode 26+ recommended to exercise Liquid Glass)
+- UIKit (Objective-C or Swift)
 
 ## Installation
 
@@ -31,7 +42,7 @@ Most navigation libraries either follow the system Liquid Glass geometry or only
 .package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.0")
 ```
 
-- ObjC / shared core: product `RANavigationBar`
+- Core: product `RANavigationBar`
 - Swift helpers: product `RANavigationBarSwift`
 
 ### CocoaPods
@@ -59,6 +70,13 @@ Per-page chrome height:
 CGFloat top = [self ra_navigationChromeHeight];
 ```
 
+After changing `navigationItem`, sync when needed:
+
+```objc
+[(RANavigationController *)self.navigationController
+    ra_syncNavigationProxyForViewController:self];
+```
+
 ## Quick start (Swift)
 
 ```swift
@@ -70,16 +88,22 @@ nav.heightStrategy = .statusPlus44
 present(nav, animated: true)
 ```
 
+## Demo
+
+```bash
+open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
+```
+
+Toggle **Liquid Glass** (Off / On / System) and **Height** (Status+44 / System / Custom).  
+On iOS 26+, **On** uses bar `UIGlassEffect` + glass capsule bar buttons.
+
 ## Documentation
 
 | Document | English | 简体中文 |
 |----------|---------|----------|
 | README | [README.md](README.md) | [README.zh-CN.md](README.zh-CN.md) |
 | Roadmap | [Docs/ROADMAP.md](Docs/ROADMAP.md) | [Docs/ROADMAP.zh-CN.md](Docs/ROADMAP.zh-CN.md) |
-
-## Status
-
-Scaffold / API surface is landing first. Core implementation is being extracted and hardened for public use.
+| Demo | [Examples/RANavigationBarDemo/README.md](Examples/RANavigationBarDemo/README.md) | [Examples/RANavigationBarDemo/README.zh-CN.md](Examples/RANavigationBarDemo/README.zh-CN.md) |
 
 ## Topics
 

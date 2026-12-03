@@ -11,6 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (NSDictionary<NSAttributedStringKey, id> *)ra_defaultTitleTextAttributes;
 
+/// 14pt title color for Normal, Highlighted, and Disabled.
+/// Does not change Liquid Glass. Call `ra_disableLiquidGlassIfNeeded` for that.
 - (void)ra_applyDefaultTitleStyle;
 
 /// iOS 26+: hide shared Liquid Glass background on bar button items.

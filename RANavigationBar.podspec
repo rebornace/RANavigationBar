@@ -3,9 +3,9 @@ Pod::Spec.new do |s|
   s.version          = '0.1.0'
   s.summary          = 'Highly customizable UIKit navigation chrome with optional Liquid Glass mode.'
   s.description      = <<-DESC
-    RANavigationBar provides a custom STATUS+44 (configurable) navigation chrome for UIKit,
-    with style customization and an optional Liquid Glass mode for iOS 26+.
-    Objective-C core; Swift-friendly wrapper available.
+    RANavigationBar provides configurable UIKit navigation chrome (height, style, Liquid Glass).
+    Off keeps classic opaque STATUS+44 and flat buttons; On/System on iOS 26+ uses UIGlassEffect
+    and glass capsule bar buttons. Objective-C core; use RANavigationBarSwift via SPM for Swift helpers.
   DESC
   s.homepage         = 'https://github.com/rebornace/RANavigationBar'
   s.license          = { :type => 'MIT', :file => 'LICENSE' }
@@ -14,6 +14,7 @@ Pod::Spec.new do |s|
   s.ios.deployment_target = '13.0'
   s.requires_arc     = true
   s.source_files     = 'Sources/RANavigationBar/**/*.{h,m}'
-  s.public_header_files = 'Sources/RANavigationBar/include/*.h'
+  s.exclude_files    = 'Sources/RANavigationBar/include/module.modulemap'
+  s.public_header_files = 'Sources/RANavigationBar/include/**/*.h'
   s.frameworks       = 'UIKit'
 end

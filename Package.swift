@@ -22,7 +22,8 @@ let package = Package(
             path: "Sources/RANavigationBar",
             publicHeadersPath: "include",
             cSettings: [
-                .headerSearchPath("include")
+                .headerSearchPath("include"),
+                .headerSearchPath(".")
             ]
         ),
         .target(

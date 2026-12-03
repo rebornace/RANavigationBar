@@ -2,9 +2,15 @@
 
 [English](ROADMAP.md) | [简体中文](ROADMAP.zh-CN.md)
 
-1. **API freeze (0.1)** — height / style / Liquid Glass modes (done in scaffold headers).
-2. **Core extract** — port proxy bar layout, navigationItem sync, scroll inset clamp from product app; strip CYL / business deps.
-3. **Gestures** — interactive pop without replacing system gesture delegates; iOS 26+ full-screen pan coexistence.
-4. **Liquid Glass Enabled path** — materials + system height strategy; verify Xcode 26/27 without `UIDesignRequiresCompatibility`.
-5. **Demo app** — ObjC + Swift sample targets under `Examples/`.
-6. **0.1.0 tag** — SPM + CocoaPods publish.
+## Done
+
+1. Public API — height / style / Liquid Glass modes
+2. Core extract — proxy bar, `navigationItem` sync, scroll inset clamp, single fullscreen pop
+3. Liquid Glass Enabled — clear bar glass + glass capsule buttons (`UIButtonConfiguration`)
+4. Demo — `Examples/RANavigationBarDemo`
+
+## Next
+
+1. Optional bundled back image `RANavigationBarBack` (SF Symbol fallback already works)
+2. Tag **0.1.0** — SPM + CocoaPods publish
+3. CI — build package + demo on simulator

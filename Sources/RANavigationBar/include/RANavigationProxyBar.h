@@ -4,7 +4,7 @@
 //
 
 #import <UIKit/UIKit.h>
-#import <RANavigationBar/RANavigationBarMode.h>
+#import "RANavigationBarMode.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
