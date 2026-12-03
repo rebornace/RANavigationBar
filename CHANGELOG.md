@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+### Fixed
+- Build on Xcode/SDKs before iOS 26: Liquid Glass symbols (`UIGlassEffect`, `glassButtonConfiguration`) are compiled out via `RANAV_HAS_IOS26_SDK`, with blur / flat fallbacks
+- CocoaPods trunk validation builds from the tag, so this release is the first with the fix
+
 ## 0.1.0
 
 ### Added

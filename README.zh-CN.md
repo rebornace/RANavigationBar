@@ -107,7 +107,7 @@ iOS 26+ 下 **On** 使用栏 `UIGlassEffect` + 胶囊玻璃按钮。
 
 ## 版本
 
-**0.1.0** — 详见 [CHANGELOG.md](CHANGELOG.md)。GitHub tag 推送后即可按上文用 SPM/`pod` 安装；CocoaPods trunk 推送需另做发布。
+**0.1.1** — 详见 [CHANGELOG.md](CHANGELOG.md)。GitHub tag 推送后即可按上文用 SPM/`pod` 安装；CocoaPods trunk 推送需另做发布。
 
 ## Topics
 

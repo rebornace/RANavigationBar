@@ -107,7 +107,7 @@ On iOS 26+, **On** uses bar `UIGlassEffect` + glass capsule bar buttons.
 
 ## Version
 
-**0.1.0** — see [CHANGELOG.md](CHANGELOG.md). After the GitHub tag is pushed, install via SPM/`pod` as above. CocoaPods trunk push is a separate publish step.
+**0.1.1** — see [CHANGELOG.md](CHANGELOG.md). After the GitHub tag is pushed, install via SPM/`pod` as above. CocoaPods trunk push is a separate publish step.
 
 ## Topics
 

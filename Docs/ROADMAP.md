@@ -14,6 +14,6 @@
 
 ## Later
 
-1. CocoaPods trunk push (after GitHub `0.1.0` tag is public)
+1. CocoaPods trunk push (after GitHub `0.1.1` tag is public)
 2. Expanded demo scenes (immersive / own-chrome)
 3. Snapshot / UI tests for chrome height modes

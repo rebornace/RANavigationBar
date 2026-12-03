@@ -14,6 +14,6 @@
 
 ## 后续
 
-1. CocoaPods trunk 推送（需 GitHub 公开 `0.1.0` tag）
+1. CocoaPods trunk 推送（需 GitHub 公开 `0.1.1` tag）
 2. 扩展示例（沉浸 / own-chrome）
 3. 顶栏高度模式的快照 / UI 测试
