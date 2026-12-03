@@ -9,7 +9,7 @@
 iOS 13+。Xcode：File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`。
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.2")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.3")
 ```
 
 - Objective-C：链接 `RANavigationBar`，然后 `@import RANavigationBar;`

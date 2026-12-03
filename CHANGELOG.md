@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+### Changed
+- README and demo docs simplified: install, global appearance, per-stack/per-page overrides
+- Fixed Objective-C import example: use `@import RANavigationBar;` (SPM does not expose `<RANavigationBar/RANavigationBar.h>`)
+
 ## 0.1.2
 
 ### Added
