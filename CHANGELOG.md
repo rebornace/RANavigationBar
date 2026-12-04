@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- Drop CocoaPods: remove `RANavigationBar.podspec` and CI `pod lib lint` (SPM only)
+
 ## 0.1.6
 
 ### Added

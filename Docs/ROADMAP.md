@@ -9,7 +9,7 @@
 3. Liquid Glass Enabled — clear bar glass + shared glass capsule per side (system shared-background look)
 4. Demo — `Examples/RANavigationBarDemo`
 5. Bundled back image — `RANavigationBarBack` asset (+ SF Symbol fallback)
-6. CI — GitHub Actions builds package + demo and lints the podspec
+6. CI — GitHub Actions builds package + demo
 7. Tag **0.1.0** — ready for SPM consumption
 
 ## Done (0.1.2 / 0.1.3)

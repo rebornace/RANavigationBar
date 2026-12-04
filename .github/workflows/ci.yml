@@ -43,10 +43,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Lint podspec
-        run: |
-          pod lib lint RANavigationBar.podspec --allow-warnings --quick
-
   # Newest SDK: full Liquid Glass code path. Skipped if the runner has no Xcode 26.
   build-latest-sdk:
     name: Build (Xcode 26+, iOS 26 SDK)

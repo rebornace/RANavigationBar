@@ -9,7 +9,7 @@
 3. Liquid Glass 开启路径 — 清透栏玻璃 + 同侧按钮共用胶囊玻璃（对齐系统 shared background）
 4. 示例 — `Examples/RANavigationBarDemo`
 5. 内置返回图标 — `RANavigationBarBack` 资源（含 SF Symbol 回退）
-6. CI — GitHub Actions 编译 package + demo，并 lint podspec
+6. CI — GitHub Actions 编译 package + demo
 7. 打 **0.1.0** tag — 可供 SPM 使用
 
 ## 已完成（0.1.2 / 0.1.3）
