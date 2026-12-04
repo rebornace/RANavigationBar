@@ -8,8 +8,10 @@
 
 #import "RANavigationProxyBar.h"
 #import "UIBarButtonItem+RANavigationBar.h"
+#import "UIViewController+RANavigationBar.h"
 #import "RANavigationBarUtilities.h"
 #import "RANavigationBarAppearance.h"
+#import "RANavigationBarSlotProviding.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
@@ -20,13 +22,24 @@ static const CGFloat kRAProxyContentRowHeight = 44.0;
  - 纯图标：44 命中区内用 UIImageView 钉在所属侧外缘（勿靠 contentHorizontalAlignment，iOS 26/27 易仍居中）
  - 纯文字：宽度=文案宽，外缘贴容器外缘；勿撑满 44 再对齐
  - 按钮用 UIButtonTypeCustom；禁止 ±12 外拉（4 只属于大图沉浸栏）
+
+ Liquid Glass（对齐系统 _UINavigationBarPlatterView）：
+ - platter 高 44、内边距 4；item 高 36、间距 16；图标左右 inset 7
+ - item 宽 = imageWidth + 14（随 SF Symbol 变化，不是固定 44）
+ - symbol：body + large + medium
  */
 static const CGFloat kRAProxySideInset = 16.0;
 static const CGFloat kRAProxyBarButtonSpacing = 8.0;
 static const CGFloat kRAProxyBarButtonSide = 44.0;
+static const CGFloat kRAProxyGlassPlatterHeight = 44.0;
+static const CGFloat kRAProxyGlassPlatterPadding = 4.0;
+static const CGFloat kRAProxyGlassItemHeight = 36.0;
+static const CGFloat kRAProxyGlassItemSpacing = 16.0;
+static const CGFloat kRAProxyGlassIconInset = 7.0;
 
 static const void *kRAProxyTitlePlaceholderKey = &kRAProxyTitlePlaceholderKey;
 static const void *kRAProxyObservedItemBoxKey = &kRAProxyObservedItemBoxKey;
+static const void *kRAProxyGlassIconImageWidthKey = &kRAProxyGlassIconImageWidthKey;
 
 @interface RANavigationProxyBarWeakBox : NSObject
 @property (nonatomic, weak) RANavigationProxyBar *bar;
@@ -37,11 +50,19 @@ static const void *kRAProxyObservedItemBoxKey = &kRAProxyObservedItemBoxKey;
 
 @interface RANavigationProxyBar ()
 @property (nonatomic, strong) UIView *backgroundView;
+@property (nonatomic, strong) UIView *backgroundSlotContainer;
+@property (nonatomic, strong, nullable) UIView *hostedBackgroundSlotView;
+@property (nonatomic, strong, nullable) UIView *hostedTitleSlotView;
 @property (nonatomic, strong, nullable) UIVisualEffectView *glassEffectView;
 @property (nonatomic, strong, nullable) UIColor *solidBackgroundColor;
+@property (nonatomic, assign, readwrite) RANavigationBarFadeStyle fadeStyle;
+@property (nonatomic, assign, readwrite) CGFloat fadeAlpha;
 @property (nonatomic, strong) UIView *contentRow;
 @property (nonatomic, strong) UIView *leftContainer;
 @property (nonatomic, strong) UIView *rightContainer;
+/// Shared Liquid Glass capsule behind each side’s button cluster (system shared-background look).
+@property (nonatomic, strong, nullable) UIVisualEffectView *leftSharedGlassView;
+@property (nonatomic, strong, nullable) UIVisualEffectView *rightSharedGlassView;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIView *hostedTitleView;
 @property (nonatomic, weak) UINavigationItem *hostedNavigationItem;
@@ -201,6 +222,25 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     [self ra_refreshChromeMaterial];
 }
 
+- (void)ra_setFadeStyle:(RANavigationBarFadeStyle)style
+{
+    if (_fadeStyle == style) {
+        return;
+    }
+    _fadeStyle = style;
+    [self ra_refreshChromeMaterial];
+}
+
+- (void)ra_setFadeAlpha:(CGFloat)alpha
+{
+    CGFloat clamped = MAX(0.0, MIN(1.0, alpha));
+    if (fabs(_fadeAlpha - clamped) < 0.002) {
+        return;
+    }
+    _fadeAlpha = clamped;
+    [self ra_applyFadeAppearance];
+}
+
 - (instancetype)initWithFrame:(CGRect)frame
 {
     self = [super initWithFrame:frame];
@@ -228,6 +268,8 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     _heightStrategy = RANavigationHeightStrategyStatusPlus44;
     _customContentHeight = kRAProxyContentRowHeight;
     _liquidGlassMode = RANavigationLiquidGlassModeDisabled;
+    _fadeStyle = RANavigationBarFadeStyleNone;
+    _fadeAlpha = 1.0;
     self.hidden = YES;
     self.backgroundColor = UIColor.clearColor;
     self.userInteractionEnabled = YES;
@@ -242,6 +284,13 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     _backgroundView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _backgroundView.userInteractionEnabled = NO;
     [self addSubview:_backgroundView];
+
+    _backgroundSlotContainer = [[UIView alloc] initWithFrame:self.bounds];
+    _backgroundSlotContainer.backgroundColor = UIColor.clearColor;
+    _backgroundSlotContainer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _backgroundSlotContainer.userInteractionEnabled = NO;
+    _backgroundSlotContainer.hidden = YES;
+    [self addSubview:_backgroundSlotContainer];
 
     _contentRow = [[UIView alloc] initWithFrame:CGRectMake(0, [self ra_resolvedStatusBarHeight], CGRectGetWidth(self.bounds), [self ra_resolvedContentRowHeight])];
     _contentRow.backgroundColor = UIColor.whiteColor;
@@ -303,6 +352,10 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
 
     CGFloat width = CGRectGetWidth(self.bounds);
     self.backgroundView.frame = self.bounds;
+    self.backgroundSlotContainer.frame = self.bounds;
+    if (self.hostedBackgroundSlotView) {
+        self.hostedBackgroundSlotView.frame = self.backgroundSlotContainer.bounds;
+    }
     if (self.glassEffectView) {
         self.glassEffectView.frame = self.bounds;
     }
@@ -321,7 +374,8 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
                                         trailing:YES];
 
     UIWindow *window = self.window ?: self.boundNavigationController.view.window;
-    // Duo island width varies by fold posture (corner vs edge). Track live safe.right + margin.
+    // Match measured UINavigationBar edges (demo metrics `btnPad`): classic 16;
+    // Duo Open Liquid Glass ≈ L24 / R150 (unreported island 134+16).
     CGFloat leadingPad = kRAProxySideInset;
     CGFloat trailingPad = kRAProxySideInset;
     RANavigationBarChromeHorizontalInsets(window, &leadingPad, &trailingPad);
@@ -331,18 +385,16 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     BOOL sideChrome = RANavigationBarHasSideStatusChrome(window) || (trailingSafe >= 40.0);
     leadingPad = MAX(leadingPad, leadingSafe);
     if (sideChrome) {
+        // Keep Duo leading even if ChromeHorizontalInsets missed HasSideStatusChrome.
+        leadingPad = MAX(leadingPad, 24.0);
         CGFloat effectiveTrail = trailingSafe;
-        // Unreported safe.right (time|wifi): never undercut the shared fallback (≈144+16).
-        // Preferring a smaller last-published width left Push under the wider capsule.
-        const CGFloat kDuoUnreportedIsland = 144.0;
+        const CGFloat kDuoUnreportedIsland = 134.0;
         if (effectiveTrail < 40.0) {
             CGFloat sticky = self.ra_lastAppliedTrailingSafe >= 40.0
                 ? self.ra_lastAppliedTrailingSafe
                 : 0.0;
             effectiveTrail = MAX(sticky, kDuoUnreportedIsland);
         }
-        // Always +16 for side chrome — Duo open/half-open windows are often w>h but system
-        // UINavigationBar still uses safe.right+16 (not the landscape +4 shortcut).
         trailingPad = MAX(trailingPad, effectiveTrail + kRAProxySideInset);
     } else {
         trailingPad = MAX(trailingPad, trailingSafe);
@@ -358,37 +410,56 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
                                            rightWidth,
                                            [self ra_resolvedContentRowHeight]);
 
-    // 系统 UINavigationBar：左右取较大一侧作对称边距 → 标题始终相对屏幕居中。
+    // Prefer system-like centered title (symmetric margins). When trailing items / Duo pads
+    // would crush the title to ~0, fall back to the leftover gap between left and right.
     CGFloat leftOccupied = leadingPad + leftWidth;
     CGFloat rightOccupied = trailingPad + rightWidth;
-    CGFloat titleMargin = MAX(leftOccupied, rightOccupied);
-    CGFloat titleWidth = MAX(0, rowWidth - titleMargin * 2.0);
-    CGFloat titleX = titleMargin;
+    const CGFloat kMinTitleWidth = 72.0;
+    CGFloat symmetricWidth = rowWidth - MAX(leftOccupied, rightOccupied) * 2.0;
+    CGFloat asymmetricWidth = rowWidth - leftOccupied - rightOccupied;
+    CGFloat titleWidth;
+    CGFloat titleX;
+    if (symmetricWidth >= kMinTitleWidth) {
+        titleWidth = MAX(0.0, symmetricWidth);
+        titleX = MAX(leftOccupied, rightOccupied);
+    } else {
+        titleWidth = MAX(0.0, asymmetricWidth);
+        titleX = leftOccupied;
+    }
 
+    UIView *titleContent = nil;
     if (self.hostedTitleView && self.hostedTitleView.superview == self.contentRow) {
+        titleContent = self.hostedTitleView;
+    } else if (self.hostedTitleSlotView && self.hostedTitleSlotView.superview == self.contentRow) {
+        titleContent = self.hostedTitleSlotView;
+    }
+    if (titleContent) {
         self.titleLabel.hidden = YES;
-        BOOL isSearchHost = [self ra_hostedTitleViewLooksLikeSearchHost:self.hostedTitleView];
+        BOOL isSearchHost = [self ra_hostedTitleViewLooksLikeSearchHost:titleContent];
         if (isSearchHost) {
             // Full-width slot. Search title views lay out their field against the button containers.
             CGRect targetFrame = CGRectMake(0, 0, rowWidth, [self ra_resolvedContentRowHeight]);
-            if (!CGRectEqualToRect(self.hostedTitleView.frame, targetFrame)) {
-                self.hostedTitleView.frame = targetFrame;
+            if (!CGRectEqualToRect(titleContent.frame, targetFrame)) {
+                titleContent.frame = targetFrame;
             }
-            self.hostedTitleView.userInteractionEnabled = YES;
-            [self.hostedTitleView setNeedsLayout];
-            [self.hostedTitleView layoutIfNeeded];
+            titleContent.userInteractionEnabled = YES;
+            [titleContent setNeedsLayout];
+            [titleContent layoutIfNeeded];
         } else {
-            CGSize fit = [self.hostedTitleView sizeThatFits:CGSizeMake(titleWidth, [self ra_resolvedContentRowHeight])];
+            CGSize fit = [titleContent sizeThatFits:CGSizeMake(titleWidth, [self ra_resolvedContentRowHeight])];
             fit.width = MIN(MAX(fit.width, 0), titleWidth);
             fit.height = MIN(MAX(fit.height, 0), [self ra_resolvedContentRowHeight]);
             CGFloat x = titleX + (titleWidth - fit.width) * 0.5;
             CGFloat y = ([self ra_resolvedContentRowHeight] - fit.height) * 0.5;
-            self.hostedTitleView.frame = CGRectMake(x, y, fit.width, fit.height);
+            titleContent.frame = CGRectMake(x, y, fit.width, fit.height);
         }
     } else {
         self.titleLabel.hidden = NO;
         self.titleLabel.frame = CGRectMake(titleX, 0, titleWidth, [self ra_resolvedContentRowHeight]);
     }
+
+    [self ra_updateSharedButtonGlassForLeading:YES];
+    [self ra_updateSharedButtonGlassForLeading:NO];
 
     // 搜索需可点：先抬 title，再抬左右钮，避免钮容器盖住搜索，同时保证钮仍可点。
     if (self.hostedTitleView.superview == self.contentRow) {
@@ -407,36 +478,93 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     if (buttons.count == 0) {
         return 0;
     }
-    CGFloat total = 0;
+    BOOL glass = [self ra_wantsLiquidGlassMaterial];
+    CGFloat rowH = [self ra_resolvedContentRowHeight];
+    CGFloat spacing = glass ? kRAProxyGlassItemSpacing : kRAProxyBarButtonSpacing;
+    CGFloat pad = glass ? kRAProxyGlassPlatterPadding : 0.0;
+    // System pins the 44pt platter to the top of the content row (not vertically centered in 54).
+    CGFloat platterH = glass ? MIN(kRAProxyGlassPlatterHeight, rowH) : rowH;
+    CGFloat platterY = 0.0;
+    CGFloat itemH = glass ? MIN(kRAProxyGlassItemHeight, platterH) : rowH;
+    CGFloat itemY = glass ? (platterY + kRAProxyGlassPlatterPadding) : 0.0;
+    BOOL groupedGlass = glass && buttons.count > 1;
+
+    CGFloat total = pad;
     NSMutableArray<NSNumber *> *widths = [NSMutableArray arrayWithCapacity:buttons.count];
     for (UIView *view in buttons) {
         CGFloat w = [self ra_resolvedWidthForButtonView:view];
+        if (glass) {
+            NSNumber *iconW = objc_getAssociatedObject(view, kRAProxyGlassIconImageWidthKey);
+            if (groupedGlass && iconW) {
+                // Grouped system items: width = image + 7 + 7.
+                w = ceil(iconW.doubleValue + kRAProxyGlassIconInset * 2.0);
+            } else if (!groupedGlass) {
+                // Solo system icon: 36×36 item inside a 44 circle.
+                w = kRAProxyGlassItemHeight;
+            }
+        }
         [widths addObject:@(w)];
         total += w;
     }
     if (buttons.count > 1) {
-        total += kRAProxyBarButtonSpacing * (CGFloat)(buttons.count - 1);
+        total += spacing * (CGFloat)(buttons.count - 1);
+    }
+    total += pad;
+    if (glass && !groupedGlass) {
+        // Solo platter is always a 44×44 circle (padding already included via 4+36+4).
+        total = kRAProxyGlassPlatterHeight;
+        pad = kRAProxyGlassPlatterPadding;
+        itemY = platterY + pad;
+        widths[0] = @(kRAProxyGlassItemHeight);
     }
 
     if (trailing) {
-        CGFloat x = total;
+        CGFloat x = total - pad;
         for (NSUInteger i = 0; i < buttons.count; i++) {
             CGFloat w = widths[i].doubleValue;
             x -= w;
-            buttons[i].frame = CGRectMake(x, 0, w, [self ra_resolvedContentRowHeight]);
+            buttons[i].frame = CGRectMake(x, itemY, w, itemH);
+            [self ra_recenterGlassIconInButton:buttons[i]];
             if (i + 1 < buttons.count) {
-                x -= kRAProxyBarButtonSpacing;
+                x -= spacing;
             }
         }
     } else {
-        CGFloat x = 0;
+        CGFloat x = pad;
         for (NSUInteger i = 0; i < buttons.count; i++) {
             CGFloat w = widths[i].doubleValue;
-            buttons[i].frame = CGRectMake(x, 0, w, [self ra_resolvedContentRowHeight]);
-            x += w + kRAProxyBarButtonSpacing;
+            buttons[i].frame = CGRectMake(x, itemY, w, itemH);
+            [self ra_recenterGlassIconInButton:buttons[i]];
+            x += w + spacing;
         }
     }
     return total;
+}
+
+- (void)ra_recenterGlassIconInButton:(UIView *)button
+{
+    if (![self ra_wantsLiquidGlassMaterial] || ![button isKindOfClass:[UIButton class]]) {
+        return;
+    }
+    UIImageView *icon = nil;
+    for (UIView *sub in button.subviews) {
+        if ([sub isKindOfClass:[UIImageView class]]) {
+            icon = (UIImageView *)sub;
+            break;
+        }
+    }
+    if (!icon) {
+        return;
+    }
+    CGFloat iw = CGRectGetWidth(icon.bounds);
+    CGFloat ih = CGRectGetHeight(icon.bounds);
+    if (iw < 0.5 || ih < 0.5) {
+        iw = icon.image.size.width;
+        ih = icon.image.size.height;
+    }
+    CGFloat bw = CGRectGetWidth(button.bounds);
+    CGFloat bh = CGRectGetHeight(button.bounds);
+    icon.frame = CGRectMake((bw - iw) * 0.5, (bh - ih) * 0.5, iw, ih);
 }
 
 - (CGFloat)ra_resolvedWidthForButtonView:(UIView *)view
@@ -748,6 +876,9 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     RANavigationBarAppearance *appearance = [RANavigationBarAppearance sharedAppearance];
     self.titleLabel.font = appearance.titleFont;
     self.titleLabel.textColor = appearance.titleColor;
+    if (self.fadeStyle != RANavigationBarFadeStyleNone) {
+        [self ra_applyFadeAppearance];
+    }
 
     [self ra_clearButtonContainers];
 
@@ -842,10 +973,94 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     self.userInteractionEnabled = YES;
     self.ra_lastAppliedItemFingerprint = fingerprint;
 
+    [self ra_reloadContentSlots];
     [self setNeedsLayout];
     [self layoutIfNeeded];
     [CATransaction commit];
     self.isApplyingNavigationItem = NO;
+}
+
+- (void)ra_reloadContentSlots
+{
+    UIViewController *vc = self.boundViewController;
+    id<RANavigationBarSlotProviding> provider = [vc ra_navigationBarSlotProvider];
+
+    UIView *background = [vc ra_navigationBarBackgroundSlotView];
+    if (!background &&
+        [provider respondsToSelector:@selector(ra_navigationBarBackgroundSlotViewForBar:viewController:)]) {
+        background = [provider ra_navigationBarBackgroundSlotViewForBar:self viewController:vc];
+    }
+    [self ra_installBackgroundSlotView:background];
+
+    BOOL hasItemTitle = (self.hostedTitleView != nil);
+    UIView *titleSlot = nil;
+    if (!hasItemTitle) {
+        titleSlot = [vc ra_navigationBarTitleSlotView];
+        if (!titleSlot &&
+            [provider respondsToSelector:@selector(ra_navigationBarTitleSlotViewForBar:viewController:)]) {
+            titleSlot = [provider ra_navigationBarTitleSlotViewForBar:self viewController:vc];
+        }
+    }
+    [self ra_installTitleSlotView:titleSlot];
+    [self ra_refreshChromeMaterial];
+}
+
+- (void)ra_installBackgroundSlotView:(UIView *)slotView
+{
+    if (self.hostedBackgroundSlotView == slotView) {
+        self.backgroundSlotContainer.hidden = (slotView == nil);
+        if (slotView) {
+            slotView.frame = self.backgroundSlotContainer.bounds;
+        }
+        return;
+    }
+    [self.hostedBackgroundSlotView removeFromSuperview];
+    self.hostedBackgroundSlotView = nil;
+    if (!slotView) {
+        self.backgroundSlotContainer.hidden = YES;
+        return;
+    }
+    if (slotView.superview && slotView.superview != self.backgroundSlotContainer) {
+        [slotView removeFromSuperview];
+    }
+    slotView.frame = self.backgroundSlotContainer.bounds;
+    slotView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.backgroundSlotContainer addSubview:slotView];
+    self.hostedBackgroundSlotView = slotView;
+    self.backgroundSlotContainer.hidden = NO;
+    // Keep slots under the content row / button glass.
+    [self insertSubview:self.backgroundSlotContainer belowSubview:self.contentRow];
+}
+
+- (void)ra_installTitleSlotView:(UIView *)slotView
+{
+    if (self.hostedTitleSlotView == slotView) {
+        if (slotView) {
+            self.titleLabel.hidden = YES;
+            slotView.hidden = NO;
+        }
+        return;
+    }
+    [self.hostedTitleSlotView removeFromSuperview];
+    self.hostedTitleSlotView = nil;
+    if (!slotView || self.hostedTitleView) {
+        if (!self.hostedTitleView) {
+            NSString *title = self.boundViewController.navigationItem.title ?: @"";
+            self.titleLabel.text = title;
+            self.titleLabel.hidden = NO;
+        }
+        return;
+    }
+    if (slotView.superview && slotView.superview != self.contentRow) {
+        [slotView removeFromSuperview];
+    }
+    self.titleLabel.text = nil;
+    self.titleLabel.hidden = YES;
+    slotView.hidden = NO;
+    self.hostedTitleSlotView = slotView;
+    if (slotView.superview != self.contentRow) {
+        [self.contentRow insertSubview:slotView belowSubview:self.leftContainer];
+    }
 }
 
 #pragma mark - Helpers
@@ -900,51 +1115,58 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
         return;
     }
     CGFloat w = [self ra_resolvedWidthForButtonView:view];
+    CGFloat h = CGRectGetHeight(view.frame);
+    if (h < 0.5) {
+        h = [self ra_wantsLiquidGlassMaterial] ? kRAProxyGlassItemHeight : [self ra_resolvedContentRowHeight];
+    }
     view.translatesAutoresizingMaskIntoConstraints = YES;
     view.autoresizingMask = UIViewAutoresizingNone;
-    view.frame = CGRectMake(0, 0, w, [self ra_resolvedContentRowHeight]);
+    view.frame = CGRectMake(0, 0, w, h);
     view.userInteractionEnabled = YES;
     [container addSubview:view];
     [list addObject:view];
 }
 
-- (nullable UIButtonConfiguration *)ra_liquidGlassButtonConfiguration
+- (nullable UIImage *)ra_barSymbolImageFromImage:(UIImage *)image
 {
-    if (![self ra_wantsLiquidGlassMaterial]) {
+    if (!image) {
         return nil;
     }
-#if RANAV_HAS_IOS26_SDK
-    if (@available(iOS 26.0, *)) {
-        // Match system navigation chrome: capsule glass control, not a flat custom hit target.
-        UIButtonConfiguration *config = [UIButtonConfiguration glassButtonConfiguration];
-        config.buttonSize = UIButtonConfigurationSizeSmall;
-        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        return config;
+    UIImageSymbolConfiguration *style =
+        [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleBody
+                                                         scale:UIImageSymbolScaleLarge];
+    UIImageSymbolConfiguration *weight =
+        [UIImageSymbolConfiguration configurationWithWeight:UIImageSymbolWeightMedium];
+    UIImageSymbolConfiguration *combined = [style configurationByApplyingConfiguration:weight];
+    UIImage *configured = [image imageByApplyingSymbolConfiguration:combined];
+    if (!configured) {
+        configured = image;
     }
-#endif
-    return nil;
+    if (configured.renderingMode != UIImageRenderingModeAlwaysOriginal) {
+        configured = [configured imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
+    return configured;
 }
 
 - (UIButton *)ra_makeProxyBarButtonLeading:(BOOL)leading tintColor:(UIColor *)tint
 {
     UIColor *resolvedTint = tint ?: RANavigationBarTextColor();
-    UIButtonConfiguration *glass = [self ra_liquidGlassButtonConfiguration];
-    if (glass) {
-        glass.baseForegroundColor = resolvedTint;
-        UIButton *button = [UIButton buttonWithConfiguration:glass primaryAction:nil];
-        button.tintColor = resolvedTint;
-        return button;
-    }
-
-    // Flat mode: UIButtonTypeCustom avoids system Liquid Glass insets / recentering.
+    // Always flat controls. Liquid Glass for a side cluster is one shared platter behind
+    // the group (system `sharesBackground`), not per-button `glassButtonConfiguration`.
     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
     button.tintColor = resolvedTint;
+    BOOL glass = [self ra_wantsLiquidGlassMaterial];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     button.adjustsImageWhenHighlighted = YES;
-    button.contentHorizontalAlignment = leading
-        ? UIControlContentHorizontalAlignmentLeft
-        : UIControlContentHorizontalAlignmentRight;
+    // Glass platter items center content; classic flat chrome pins to the outer edge.
+    if (glass) {
+        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+    } else {
+        button.contentHorizontalAlignment = leading
+            ? UIControlContentHorizontalAlignmentLeft
+            : UIControlContentHorizontalAlignmentRight;
+    }
     button.contentEdgeInsets = UIEdgeInsetsZero;
     button.imageEdgeInsets = UIEdgeInsetsZero;
     button.titleEdgeInsets = UIEdgeInsetsZero;
@@ -957,37 +1179,40 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
                                  tintColor:(UIColor *)tint
 {
     UIColor *resolvedTint = tint ?: RANavigationBarTextColor();
-    UIButtonConfiguration *glass = [self ra_liquidGlassButtonConfiguration];
-    if (glass) {
-        UIImage *templateImage = image;
-        if (image.renderingMode != UIImageRenderingModeAlwaysOriginal) {
-            templateImage = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-        }
-        glass.image = templateImage;
-        glass.baseForegroundColor = resolvedTint;
-        UIButton *button = [UIButton buttonWithConfiguration:glass primaryAction:nil];
-        button.tintColor = resolvedTint;
-        CGFloat side = MAX(kRAProxyBarButtonSide, [self ra_resolvedContentRowHeight]);
-        button.frame = CGRectMake(0, 0, side, [self ra_resolvedContentRowHeight]);
-        return button;
+    UIButton *button = [self ra_makeProxyBarButtonLeading:leading tintColor:resolvedTint];
+    BOOL glass = [self ra_wantsLiquidGlassMaterial];
+    UIImage *templateImage = glass ? [self ra_barSymbolImageFromImage:image] : image;
+    if (!glass && templateImage.renderingMode != UIImageRenderingModeAlwaysOriginal) {
+        templateImage = [templateImage imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     }
 
-    UIButton *button = [self ra_makeProxyBarButtonLeading:leading tintColor:resolvedTint];
-    button.frame = CGRectMake(0, 0, kRAProxyBarButtonSide, [self ra_resolvedContentRowHeight]);
-
-    UIImageView *icon = [[UIImageView alloc] initWithImage:image];
+    UIImageView *icon = [[UIImageView alloc] initWithImage:templateImage];
     icon.userInteractionEnabled = NO;
     icon.contentMode = UIViewContentModeScaleAspectFit;
-    if (image.renderingMode == UIImageRenderingModeAlwaysTemplate) {
-        icon.tintColor = resolvedTint;
+    icon.tintColor = resolvedTint;
+
+    CGFloat iw = templateImage.size.width > 0.5 ? templateImage.size.width : 24.0;
+    CGFloat ih = templateImage.size.height > 0.5 ? templateImage.size.height : 24.0;
+    if (!glass) {
+        iw = MIN(iw, 28.0);
+        ih = MIN(ih, 28.0);
+        CGFloat side = kRAProxyBarButtonSide;
+        button.frame = CGRectMake(0, 0, side, [self ra_resolvedContentRowHeight]);
+        CGFloat y = ([self ra_resolvedContentRowHeight] - ih) * 0.5;
+        CGFloat x = leading ? 0.0 : (side - iw);
+        icon.frame = CGRectMake(x, y, iw, ih);
+    } else {
+        // Solo system icon platter is a 44 circle with a 36×36 item; grouped items use image+14.
+        // Width is finalized in layout once the side’s button count is known — start as solo.
+        CGFloat itemH = kRAProxyGlassItemHeight;
+        CGFloat itemW = itemH; // 36×36 inside 44 circle
+        button.frame = CGRectMake(0, 0, itemW, itemH);
+        icon.frame = CGRectMake((itemW - iw) * 0.5,
+                                (itemH - ih) * 0.5,
+                                iw,
+                                ih);
+        objc_setAssociatedObject(button, kRAProxyGlassIconImageWidthKey, @(iw), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    CGFloat iw = image.size.width > 0.5 ? image.size.width : 24.0;
-    CGFloat ih = image.size.height > 0.5 ? image.size.height : 24.0;
-    iw = MIN(iw, 28.0);
-    ih = MIN(ih, 28.0);
-    CGFloat y = ([self ra_resolvedContentRowHeight] - ih) * 0.5;
-    CGFloat x = leading ? 0.0 : (kRAProxyBarButtonSide - iw);
-    icon.frame = CGRectMake(x, y, iw, ih);
     [button addSubview:icon];
     return button;
 }
@@ -995,11 +1220,63 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
 - (UIButton *)ra_defaultBackButtonWithTarget:(id)target action:(SEL)action
 {
     UIImage *image = RANavigationBarBackImage();
-    UIButton *button = [self ra_imageOnlyButtonWithImage:image leading:YES tintColor:RANavigationBarTextColor()];
+    UIColor *tint = [self ra_wantsLiquidGlassMaterial] ? UIColor.labelColor : RANavigationBarTextColor();
+    UIButton *button = [self ra_imageOnlyButtonWithImage:image leading:YES tintColor:tint];
     if (target && action) {
         [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
     }
+    [self ra_attachBackHistoryMenuToButton:button];
     return button;
+}
+
+/// System-like long-press back history: list VCs below the top, pop to the chosen one.
+/// Tap still pops one level via the existing target/action (`showsMenuAsPrimaryAction = NO`).
+- (void)ra_attachBackHistoryMenuToButton:(UIButton *)button
+{
+    if (!button) {
+        return;
+    }
+    if (@available(iOS 14.0, *)) {
+        __weak typeof(self) weakSelf = self;
+        UIDeferredMenuElement *deferred =
+            [UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+                completion([weakSelf ra_backHistoryMenuElements] ?: @[]);
+            }];
+        button.menu = [UIMenu menuWithTitle:@"" children:@[ deferred ]];
+        button.showsMenuAsPrimaryAction = NO;
+        button.accessibilityHint = @"Long press to show previous screens";
+    }
+}
+
+- (NSArray<UIMenuElement *> *)ra_backHistoryMenuElements
+{
+    UINavigationController *nav = self.boundNavigationController;
+    NSArray<UIViewController *> *stack = nav.viewControllers;
+    if (stack.count < 2) {
+        return @[];
+    }
+    NSMutableArray<UIMenuElement *> *actions = [NSMutableArray array];
+    // Nearest previous first (matches system back-history ordering).
+    for (NSInteger i = (NSInteger)stack.count - 2; i >= 0; i--) {
+        UIViewController *vc = stack[(NSUInteger)i];
+        NSString *title = vc.navigationItem.title;
+        if (title.length == 0) {
+            title = vc.title;
+        }
+        if (title.length == 0) {
+            title = @"Back";
+        }
+        UIAction *action = [UIAction actionWithTitle:title
+                                               image:nil
+                                          identifier:nil
+                                             handler:^(__kindof UIAction * _Nonnull action) {
+            if ([nav.viewControllers containsObject:vc]) {
+                [nav popToViewController:vc animated:YES];
+            }
+        }];
+        [actions addObject:action];
+    }
+    return actions;
 }
 
 - (void)ra_extractTarget:(id *)outTarget
@@ -1026,7 +1303,11 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     if (!item) {
         return nil;
     }
-    UIColor *tint = item.tintColor ?: RANavigationBarTextColor();
+    // Glass mode follows system labelColor when the item has no explicit tint.
+    UIColor *tint = item.tintColor;
+    if (!tint) {
+        tint = [self ra_wantsLiquidGlassMaterial] ? UIColor.labelColor : RANavigationBarTextColor();
+    }
     UIImage *image = item.image;
     NSString *title = item.title;
     UIFont *titleFont = [UIFont systemFontOfSize:14];
@@ -1068,41 +1349,17 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     }
 
     UIButton *button = nil;
-    UIButtonConfiguration *glass = [self ra_liquidGlassButtonConfiguration];
     if (image && title.length == 0) {
-        // navi_close / 返回等：图标外缘 = 屏边 16（flat）；Liquid 时用 glass capsule。
+        // navi_close / 返回等：图标外缘 = 屏边 16；Liquid Glass 由同侧 shared capsule 提供。
         button = [self ra_imageOnlyButtonWithImage:image leading:leading tintColor:tint];
-    } else if (glass) {
+    } else {
+        button = [self ra_makeProxyBarButtonLeading:leading tintColor:tint];
         if (image) {
             UIImage *templateImage = image;
             if (image.renderingMode != UIImageRenderingModeAlwaysOriginal) {
                 templateImage = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
             }
-            glass.image = templateImage;
-        }
-        if (title.length > 0) {
-            glass.title = title;
-            glass.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *incoming) {
-                NSMutableDictionary *attrs = incoming ? [incoming mutableCopy] : [NSMutableDictionary dictionary];
-                attrs[NSFontAttributeName] = titleFont;
-                return attrs;
-            };
-        }
-        glass.baseForegroundColor = titleColor ?: tint;
-        if (image && title.length > 0 && imageOnRight) {
-            glass.imagePlacement = NSDirectionalRectEdgeTrailing;
-            glass.imagePadding = 1.0;
-        }
-        button = [UIButton buttonWithConfiguration:glass primaryAction:nil];
-        button.tintColor = tint;
-        [button sizeToFit];
-        CGFloat minW = (title.length > 0 && !image) ? ceil(MAX(CGRectGetWidth(button.bounds), 1.0)) : kRAProxyBarButtonSide;
-        CGFloat w = MAX(minW, CGRectGetWidth(button.bounds));
-        button.frame = CGRectMake(0, 0, w, [self ra_resolvedContentRowHeight]);
-    } else {
-        button = [self ra_makeProxyBarButtonLeading:leading tintColor:tint];
-        if (image) {
-            [button setImage:image forState:UIControlStateNormal];
+            [button setImage:templateImage forState:UIControlStateNormal];
         }
         if (title.length > 0) {
             [button setTitle:title forState:UIControlStateNormal];
@@ -1111,24 +1368,53 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
             [button setTitleColor:titleColor forState:UIControlStateHighlighted];
         }
 
+        BOOL glass = [self ra_wantsLiquidGlassMaterial];
         if (image && title.length > 0) {
             [button sizeToFit];
             CGFloat w = MAX(kRAProxyBarButtonSide, CGRectGetWidth(button.bounds) + 12.0);
-            button.frame = CGRectMake(0, 0, w, [self ra_resolvedContentRowHeight]);
+            CGFloat h = glass ? kRAProxyGlassItemHeight : [self ra_resolvedContentRowHeight];
+            button.frame = CGRectMake(0, 0, w, h);
             if (imageOnRight) {
                 [self ra_placeImageToTheRightOfTitleOnButton:button spacing:1.0];
             }
         } else {
-            // 纯文字（保存等）：宽度=文案宽，外缘贴容器外缘（屏边 16），勿再撑到 44 留空。
+            // 纯文字（保存等）：宽度=文案宽；Glass 时加左右 7 inset 对齐系统 item。
             [button sizeToFit];
             CGFloat textW = ceil(MAX(CGRectGetWidth(button.bounds), 1.0));
-            button.frame = CGRectMake(0, 0, textW, [self ra_resolvedContentRowHeight]);
+            if (glass) {
+                textW += kRAProxyGlassIconInset * 2.0;
+            }
+            CGFloat h = glass ? kRAProxyGlassItemHeight : [self ra_resolvedContentRowHeight];
+            button.frame = CGRectMake(0, 0, textW, h);
         }
     }
 
     button.enabled = item.enabled;
     if (target && action) {
         [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    }
+    if (@available(iOS 14.0, *)) {
+        // Forward UIBarButtonItem.menu. Image-only proxy buttons use a UIImageView subview;
+        // UIKit menu presentation is more reliable with setImage: on the control itself.
+        if (item.menu && !item.ra_isFlatBackItem) {
+            if (image && button.currentImage == nil) {
+                UIImage *menuImage = [self ra_barSymbolImageFromImage:image] ?: image;
+                if (menuImage.renderingMode != UIImageRenderingModeAlwaysOriginal) {
+                    menuImage = [menuImage imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+                }
+                [button setImage:menuImage forState:UIControlStateNormal];
+                for (UIView *sub in button.subviews) {
+                    if ([sub isKindOfClass:[UIImageView class]] && sub != button.imageView) {
+                        sub.hidden = YES;
+                    }
+                }
+            }
+            button.menu = item.menu;
+            button.showsMenuAsPrimaryAction = YES;
+        }
+    }
+    if (item.ra_isFlatBackItem) {
+        [self ra_attachBackHistoryMenuToButton:button];
     }
     return button;
 }
@@ -1213,6 +1499,88 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     return RANavigationLiquidGlassModeIsActive(self.liquidGlassMode);
 }
 
+- (UIVisualEffectView *)ra_makeSharedButtonGlassView
+{
+    UIVisualEffect *effect = nil;
+#if RANAV_HAS_IOS26_SDK
+    if (@available(iOS 26.0, *)) {
+        // Regular glass matches system bar-button shared backgrounds (not Clear bar chrome).
+        UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+        glass.interactive = YES;
+        effect = glass;
+    }
+#endif
+    if (!effect) {
+        effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+    }
+    UIVisualEffectView *view = [[UIVisualEffectView alloc] initWithEffect:effect];
+    view.userInteractionEnabled = NO;
+    view.clipsToBounds = YES;
+    return view;
+}
+
+- (void)ra_updateSharedButtonGlassForLeading:(BOOL)leading
+{
+    UIView *container = leading ? self.leftContainer : self.rightContainer;
+    NSArray<UIView *> *buttons = leading ? self.leftButtonViews : self.rightButtonViews;
+    UIVisualEffectView *glass = leading ? self.leftSharedGlassView : self.rightSharedGlassView;
+
+    if (![self ra_wantsLiquidGlassMaterial] || buttons.count == 0 || CGRectGetWidth(container.bounds) < 1.0) {
+        glass.hidden = YES;
+        return;
+    }
+
+    if (!glass) {
+        glass = [self ra_makeSharedButtonGlassView];
+        if (leading) {
+            self.leftSharedGlassView = glass;
+        } else {
+            self.rightSharedGlassView = glass;
+        }
+        [container insertSubview:glass atIndex:0];
+    } else if (glass.superview != container) {
+        [container insertSubview:glass atIndex:0];
+    } else {
+        [container sendSubviewToBack:glass];
+    }
+
+    CGRect unionRect = CGRectNull;
+    for (UIView *button in buttons) {
+        if (button.hidden || button.alpha < 0.01) {
+            continue;
+        }
+        CGRect frame = button.frame;
+        if (CGRectGetWidth(frame) < 0.5 || CGRectGetHeight(frame) < 0.5) {
+            continue;
+        }
+        unionRect = CGRectIsNull(unionRect) ? frame : CGRectUnion(unionRect, frame);
+    }
+    if (CGRectIsNull(unionRect) || CGRectGetWidth(unionRect) < 0.5) {
+        glass.hidden = YES;
+        return;
+    }
+
+    // System platter: top of content row, item cluster + 4pt padding, height 44.
+    CGFloat rowH = [self ra_resolvedContentRowHeight];
+    CGFloat platterH = MIN(kRAProxyGlassPlatterHeight, rowH);
+    CGFloat platterY = 0.0;
+    CGFloat x = MAX(0.0, CGRectGetMinX(unionRect) - kRAProxyGlassPlatterPadding);
+    CGFloat w = CGRectGetWidth(unionRect) + kRAProxyGlassPlatterPadding * 2.0;
+    if (buttons.count == 1) {
+        x = 0.0;
+        w = kRAProxyGlassPlatterHeight;
+    }
+    w = MIN(w, MAX(0.0, CGRectGetWidth(container.bounds) - x));
+    glass.frame = CGRectMake(x, platterY, w, platterH);
+    glass.layer.cornerRadius = platterH * 0.5;
+    glass.hidden = NO;
+
+    // Keep hit targets above the shared material.
+    for (UIView *button in buttons) {
+        [container bringSubviewToFront:button];
+    }
+}
+
 - (void)ra_ensureGlassEffectView
 {
     if (self.glassEffectView) {
@@ -1239,35 +1607,104 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     self.glassEffectView = effectView;
 }
 
+- (void)ra_applyFadeAppearance
+{
+    if (self.fadeStyle == RANavigationBarFadeStyleNone) {
+        return;
+    }
+    // Fade owns backgroundView + title; keep contentRow clear so semi-transparent paint has no seam.
+    self.backgroundColor = UIColor.clearColor;
+    self.contentRow.backgroundColor = UIColor.clearColor;
+    self.backgroundSlotContainer.hidden = YES;
+    self.backgroundView.hidden = NO;
+    if (self.glassEffectView) {
+        self.glassEffectView.hidden = YES;
+        self.glassEffectView.effect = nil;
+    }
+    UIColor *solid = self.solidBackgroundColor ?: [UIColor whiteColor];
+    UIColor *titleFull = [RANavigationBarAppearance sharedAppearance].titleColor
+        ?: [UIColor colorWithRed:51.0 / 255.0 green:51.0 / 255.0 blue:51.0 / 255.0 alpha:1.0];
+    CGFloat a = self.fadeAlpha;
+    switch (self.fadeStyle) {
+        case RANavigationBarFadeStyleScrollFade: {
+            // clear → solid (use solid's RGB with progressive alpha).
+            CGFloat r = 1.0, g = 1.0, b = 1.0;
+            [solid getRed:&r green:&g blue:&b alpha:NULL];
+            self.backgroundView.backgroundColor = [UIColor colorWithRed:r green:g blue:b alpha:a];
+            self.titleLabel.textColor = [titleFull colorWithAlphaComponent:a];
+            break;
+        }
+        case RANavigationBarFadeStyleSolidTitleFade: {
+            self.backgroundView.backgroundColor = solid;
+            self.titleLabel.textColor = [titleFull colorWithAlphaComponent:a];
+            break;
+        }
+        case RANavigationBarFadeStyleNone:
+        default:
+            break;
+    }
+}
+
 - (void)ra_refreshChromeMaterial
 {
     UIColor *solid = self.solidBackgroundColor ?: [UIColor whiteColor];
     BOOL wantsGlass = [self ra_wantsLiquidGlassMaterial];
+    BOOL hasBackgroundSlot = (self.hostedBackgroundSlotView != nil);
     self.backgroundColor = UIColor.clearColor;
+    if (self.fadeStyle != RANavigationBarFadeStyleNone) {
+        // Scroll fade takes over bar fill; slots / full-bar glass stay out of the way.
+        [self ra_applyFadeAppearance];
+        [self setNeedsLayout];
+        return;
+    }
+    if (hasBackgroundSlot) {
+        // App-owned background slot replaces default solid / full-bar glass paint.
+        self.backgroundView.hidden = YES;
+        self.backgroundView.backgroundColor = UIColor.clearColor;
+        self.contentRow.backgroundColor = UIColor.clearColor;
+        if (self.glassEffectView) {
+            self.glassEffectView.hidden = YES;
+            self.glassEffectView.effect = nil;
+        }
+        self.backgroundSlotContainer.hidden = NO;
+        [self setNeedsLayout];
+        return;
+    }
     if (wantsGlass) {
-        [self ra_ensureGlassEffectView];
-        self.glassEffectView.hidden = NO;
-        self.glassEffectView.frame = self.bounds;
+        // System Liquid Glass navigation bars are chromeless: no full-bar fill / glass plate.
+        // Only the button platters carry material (see left/right shared glass views).
         self.backgroundView.backgroundColor = UIColor.clearColor;
         self.backgroundView.hidden = YES;
         self.contentRow.backgroundColor = UIColor.clearColor;
-#if RANAV_HAS_IOS26_SDK
-        if (@available(iOS 26.0, *)) {
-            UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleClear];
-            glass.interactive = NO;
-            CGFloat alpha = CGColorGetAlpha(solid.CGColor);
-            if (alpha >= 0.01) {
-                glass.tintColor = [solid colorWithAlphaComponent:0.18];
-            }
-            self.glassEffectView.effect = glass;
+        if (self.glassEffectView) {
+            self.glassEffectView.hidden = YES;
+            self.glassEffectView.effect = nil;
         }
+        CGFloat alpha = CGColorGetAlpha(solid.CGColor);
+        BOOL wantsTintedChrome = (alpha >= 0.01) && ![solid isEqual:[UIColor whiteColor]] && ![solid isEqual:[UIColor clearColor]];
+        if (wantsTintedChrome) {
+            // Host explicitly chose a non-default chrome color — restore a light bar glass tint.
+            [self ra_ensureGlassEffectView];
+            self.glassEffectView.hidden = NO;
+            self.glassEffectView.frame = self.bounds;
+#if RANAV_HAS_IOS26_SDK
+            if (@available(iOS 26.0, *)) {
+                UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleClear];
+                glass.interactive = NO;
+                glass.tintColor = [solid colorWithAlphaComponent:0.18];
+                self.glassEffectView.effect = glass;
+            }
 #endif
+        }
     } else {
         self.glassEffectView.hidden = YES;
         self.backgroundView.hidden = NO;
         self.backgroundView.backgroundColor = solid;
         self.contentRow.backgroundColor = solid;
+        self.leftSharedGlassView.hidden = YES;
+        self.rightSharedGlassView.hidden = YES;
     }
+    [self setNeedsLayout];
 }
 
 - (void)ra_relayoutIfHosted

@@ -27,3 +27,25 @@ void DemoApplySystemNavigationMinimization(UINavigationItem *item, NSInteger seg
     (void)segmentIndex;
 #endif
 }
+
+NSString *DemoVerticalBarEdgeDescription(UITraitCollection *traits)
+{
+#if defined(__IPHONE_27_0) && (__IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_27_0)
+    if (!traits) {
+        return @"vEdge:n/a";
+    }
+    if (@available(iOS 27.0, *)) {
+        switch (traits.verticalBarEdge) {
+            case UIVerticalBarEdgeLeading:
+                return @"vEdge:leading";
+            case UIVerticalBarEdgeTrailing:
+                return @"vEdge:trailing";
+            case UIVerticalBarEdgeUnspecified:
+            default:
+                return @"vEdge:none";
+        }
+    }
+#endif
+    (void)traits;
+    return @"vEdge:n/a";
+}

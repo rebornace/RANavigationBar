@@ -5,28 +5,50 @@ import RANavigationBarSwift
 final class DemoDetailViewController: UIViewController {
     private let scrollView = UIScrollView()
     private let content = UILabel()
+    private let depth: Int
+
+    convenience init() {
+        self.init(depth: 1)
+    }
+
+    init(depth: Int) {
+        self.depth = depth
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Detail"
+        title = depth == 1 ? "Detail" : "Detail \(depth)"
         view.backgroundColor = .systemBackground
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "Done",
-            style: .done,
-            target: self,
-            action: #selector(popSelf)
-        )
+        // Same Star symbol as System compare detail for Duo side-rail A/B.
+        navigationItem.rightBarButtonItems = [
+            DemoBarButtons.symbolItem(
+                systemName: "chevron.right",
+                title: "Push",
+                target: self,
+                action: #selector(pushDeeper)
+            ),
+            DemoBarButtons.starItem(
+                target: self,
+                action: #selector(starPlaceholder)
+            )
+        ]
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         content.translatesAutoresizingMaskIntoConstraints = false
         content.numberOfLines = 0
         content.font = .preferredFont(forTextStyle: .body)
         content.text = """
-        Push another page to exercise the fullscreen pop gesture.
+        Push deeper, then long-press Back for the stack history menu (RA proxy, iOS 14+).
+
+        Tap Back still pops one level. Fullscreen swipe pop still works.
 
         Toggle Liquid Glass / height on the previous screen, then come back — chrome should follow the navigation controller configuration.
-
-        When Liquid Glass is On (iOS 26+), the proxy bar uses UIGlassEffect. Classic Off mode keeps opaque STATUS+44 chrome.
         """
 
         let band = UIView()
@@ -69,7 +91,11 @@ final class DemoDetailViewController: UIViewController {
         }
     }
 
-    @objc private func popSelf() {
-        navigationController?.popViewController(animated: true)
+    @objc private func starPlaceholder() {
+        // No-op: mirrors System compare detail Star for chrome layout comparison.
+    }
+
+    @objc private func pushDeeper() {
+        navigationController?.pushViewController(DemoDetailViewController(depth: depth + 1), animated: true)
     }
 }

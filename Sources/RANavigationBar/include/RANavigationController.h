@@ -22,6 +22,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, readonly, nullable) RANavigationProxyBar *ra_navigationProxyBar;
 
+/// YES while Duo / iOS 27 has moved chrome onto the system vertical rail.
+/// Proxy bars are hidden and the real `UINavigationBar` is shown so symbol items can sit in the side rail.
+@property (nonatomic, readonly, getter=ra_isUsingSystemVerticalBar) BOOL ra_usingSystemVerticalBar;
+
+/// Honors `UINavigationController.hidesBarsOnSwipe`: swipe up hides the proxy (or vertical-rail)
+/// bar together with the toolbar; swipe down / return to top restores them. Progressive
+/// `ra_minimizationBehavior` is suspended while swipe-hide is enabled.
+
 - (nullable RANavigationProxyBar *)ra_navigationBarForViewController:(UIViewController *)vc;
 
 - (void)ra_syncNavigationProxyForViewController:(UIViewController *)vc;

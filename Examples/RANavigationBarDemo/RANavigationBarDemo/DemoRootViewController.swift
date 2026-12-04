@@ -8,9 +8,19 @@ final class DemoRootViewController: UIViewController {
     private let liquidControl = UISegmentedControl(items: ["Off", "On", "System"])
     private let heightControl = UISegmentedControl(items: ["Status+44", "System", "Custom 60"])
     private let minimizeControl = UISegmentedControl(items: ["Never", "Scroll down", "Scroll up"])
+    private let chromeNote = UILabel()
     private let metricsLabel = DemoChromeMetrics.makeLabel()
 
-    private var rows: [String] {
+    private enum RootRow: Int, CaseIterable {
+        case scrollFade
+        case colorSample
+
+        static func row(at indexPath: IndexPath) -> RootRow {
+            indexPath.section == 0 ? .scrollFade : .colorSample
+        }
+    }
+
+    private var colorRows: [String] {
         (1...40).map { "Row \($0) — scroll under the chrome" }
     }
 
@@ -19,17 +29,17 @@ final class DemoRootViewController: UIViewController {
         title = "RANavigationBar"
         view.backgroundColor = .systemBackground
 
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            title: "System",
-            style: .plain,
+        // Match System compare trailing symbols (Push + Share) for Duo side-rail A/B.
+        navigationItem.leftBarButtonItems = [
+            DemoBarButtons.systemCompareItem(target: self, action: #selector(openSystemCompare)),
+            DemoBarButtons.systemInteractionsItem(target: self, action: #selector(openSystemInteractions)),
+            DemoBarButtons.raInteractionsItem(target: self, action: #selector(openRAInteractions)),
+            DemoBarButtons.styleSlotsItem(target: self, action: #selector(openStyleSlots))
+        ]
+        navigationItem.rightBarButtonItems = DemoBarButtons.pushAndShareItems(
             target: self,
-            action: #selector(openSystemCompare)
-        )
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "Push",
-            style: .plain,
-            target: self,
-            action: #selector(pushDetail)
+            push: #selector(pushDetail),
+            share: #selector(sharePlaceholder(_:))
         )
 
         configureControls()
@@ -56,10 +66,22 @@ final class DemoRootViewController: UIViewController {
     private func configureControls() {
         liquidControl.selectedSegmentIndex = 0
         heightControl.selectedSegmentIndex = 0
-        liquidControl.addTarget(self, action: #selector(modesChanged), for: .valueChanged)
-        heightControl.addTarget(self, action: #selector(modesChanged), for: .valueChanged)
+        // UIAction avoids missed `valueChanged` delivery with some proxy-bar hit-test paths.
+        liquidControl.addAction(UIAction { [weak self] _ in
+            self?.modesChanged()
+        }, for: .valueChanged)
+        heightControl.addAction(UIAction { [weak self] _ in
+            self?.modesChanged()
+        }, for: .valueChanged)
         minimizeControl.selectedSegmentIndex = 0
-        minimizeControl.addTarget(self, action: #selector(minimizeChanged), for: .valueChanged)
+        minimizeControl.addAction(UIAction { [weak self] _ in
+            self?.minimizeChanged()
+        }, for: .valueChanged)
+
+        chromeNote.numberOfLines = 0
+        chromeNote.font = .preferredFont(forTextStyle: .footnote)
+        chromeNote.textColor = .systemRed
+        chromeNote.text = "Glass Off — Duo Closed uses system side rail (vEdge). Open keeps proxy."
 
         let stack = UIStackView(arrangedSubviews: [
             label("Liquid Glass"),
@@ -68,6 +90,7 @@ final class DemoRootViewController: UIViewController {
             heightControl,
             label("Collapse on scroll"),
             minimizeControl,
+            chromeNote,
             metricsLabel
         ])
         stack.axis = .vertical
@@ -127,27 +150,91 @@ final class DemoRootViewController: UIViewController {
         }
     }
 
-    @objc private func modesChanged() {
-        guard let nav = navigationController as? RANavigationController else { return }
-        switch liquidControl.selectedSegmentIndex {
-        case 1: nav.liquidGlassMode = .enabled
-        case 2: nav.liquidGlassMode = .system
-        default: nav.liquidGlassMode = .disabled
+    private func modesChanged() {
+        // Drive UI from the segment itself — do not gate on `isActive` (that only reflects OS support).
+        let glassSelected = liquidControl.selectedSegmentIndex != 0
+        if glassSelected {
+            chromeNote.textColor = .systemGreen
+            chromeNote.text = "Glass On — Duo Closed hands off to system side rail; Open keeps proxy platters."
+            title = "GLASS ON"
+        } else {
+            chromeNote.textColor = .systemRed
+            chromeNote.text = "Glass Off — Duo Closed uses system side rail (vEdge). Open keeps proxy."
+            title = "GLASS OFF"
         }
+        resizeHeaderIfNeeded()
+
+        guard let nav = navigationController as? RANavigationController else {
+            chromeNote.text = "Glass control fired, but navigationController is not RANavigationController"
+            return
+        }
+
+        let appearance = RANavigationBarAppearance.shared()
+        switch liquidControl.selectedSegmentIndex {
+        case 1:
+            appearance.liquidGlass = .enabled
+            nav.liquidGlassMode = .enabled
+        case 2:
+            appearance.liquidGlass = .system
+            nav.liquidGlassMode = .system
+        default:
+            appearance.liquidGlass = .disabled
+            nav.liquidGlassMode = .disabled
+        }
+
+        if glassSelected {
+            appearance.backgroundColor = .clear
+            appearance.tintColor = .label
+            appearance.titleColor = .label
+            if heightControl.selectedSegmentIndex == 0 {
+                heightControl.selectedSegmentIndex = 1
+            }
+            // Let list color show through the chromeless bar (system Liquid Glass look).
+            view.backgroundColor = .systemGroupedBackground
+            tableView.backgroundColor = .systemGroupedBackground
+            nav.view.backgroundColor = .systemGroupedBackground
+        } else {
+            appearance.backgroundColor = .white
+            appearance.tintColor = UIColor(red: 51 / 255, green: 51 / 255, blue: 51 / 255, alpha: 1)
+            appearance.titleColor = appearance.tintColor
+            view.backgroundColor = .systemBackground
+            tableView.backgroundColor = .systemGroupedBackground
+            nav.view.backgroundColor = .white
+        }
+
         switch heightControl.selectedSegmentIndex {
         case 1:
+            appearance.navigationHeight = .system
             nav.heightStrategy = .system
         case 2:
+            appearance.customContentHeight = 60
+            appearance.navigationHeight = .custom
             nav.customChromeContentHeight = 60
             nav.heightStrategy = .custom
         default:
+            appearance.navigationHeight = .statusPlus44
             nav.heightStrategy = .statusPlus44
         }
+
+        nav.ra_syncNavigationBarOnWillAppear(for: self)
         title = summaryTitle(nav: nav)
+        resizeHeaderIfNeeded()
         tableView.reloadData()
+        refreshMetrics()
     }
 
-    @objc private func minimizeChanged() {
+    private func resizeHeaderIfNeeded() {
+        guard let header = tableView.tableHeaderView else { return }
+        header.setNeedsLayout()
+        header.layoutIfNeeded()
+        let size = header.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        if abs(header.frame.height - size.height) > 0.5 {
+            header.frame.size.height = size.height
+            tableView.tableHeaderView = header
+        }
+    }
+
+    private func minimizeChanged() {
         switch minimizeControl.selectedSegmentIndex {
         case 1: minimization = .onScrollDown
         case 2: minimization = .onScrollUp
@@ -188,32 +275,107 @@ final class DemoRootViewController: UIViewController {
         navigationController?.pushViewController(detail, animated: true)
     }
 
+    @objc private func sharePlaceholder(_ sender: Any?) {
+        let sheet = UIActivityViewController(activityItems: ["RANavigationBar Demo"], applicationActivities: nil)
+        // Duo / regular width requires a popover anchor; vertical-rail taps may not map to barButtonItem.
+        if let popover = sheet.popoverPresentationController {
+            if let item = sender as? UIBarButtonItem {
+                popover.barButtonItem = item
+            } else if let button = sender as? UIView {
+                popover.sourceView = button
+                popover.sourceRect = button.bounds
+            } else if let item = navigationItem.rightBarButtonItems?.last {
+                popover.barButtonItem = item
+            } else {
+                popover.sourceView = view
+                popover.sourceRect = CGRect(x: view.bounds.maxX - 44, y: view.safeAreaInsets.top, width: 44, height: 44)
+            }
+        }
+        present(sheet, animated: true)
+    }
+
     @objc private func openSystemCompare() {
         let root = DemoSystemCompareViewController()
         let nav = UINavigationController(rootViewController: root)
         nav.modalPresentationStyle = .fullScreen
         present(nav, animated: true)
     }
+
+    @objc private func openSystemInteractions() {
+        let hub = DemoSystemInteractionsViewController()
+        let nav = UINavigationController(rootViewController: hub)
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
+    }
+
+    @objc private func openRAInteractions() {
+        let hub = DemoRAInteractionsViewController()
+        let nav = RANavigationController(rootViewController: hub)
+        if let current = navigationController as? RANavigationController {
+            nav.liquidGlassMode = current.liquidGlassMode
+            nav.heightStrategy = current.heightStrategy
+            nav.customChromeContentHeight = current.customChromeContentHeight
+        }
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
+    }
+
+    @objc private func openStyleSlots() {
+        navigationController?.pushViewController(DemoStyleSlotsViewController(), animated: true)
+    }
+
+    @objc private func openScrollFade() {
+        let page = DemoScrollFadeViewController()
+        let nav = RANavigationController(rootViewController: page)
+        nav.liquidGlassMode = .disabled
+        if let current = navigationController as? RANavigationController {
+            nav.heightStrategy = current.heightStrategy
+            nav.customChromeContentHeight = current.customChromeContentHeight
+        }
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
+    }
 }
 
 extension DemoRootViewController: UITableViewDataSource, UITableViewDelegate {
+    func numberOfSections(in tableView: UITableView) -> Int { 2 }
+
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        rows.count
+        section == 0 ? 1 : colorRows.count
+    }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        section == 0 ? "Library demos" : "Scroll under chrome"
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
         var config = cell.defaultContentConfiguration()
-        config.text = rows[indexPath.row]
-        let hue = CGFloat(indexPath.row % 12) / 12.0
-        config.secondaryText = "Hue \(String(format: "%.2f", hue))"
+        switch RootRow.row(at: indexPath) {
+        case .scrollFade:
+            config.text = "Scroll Fade"
+            config.secondaryText = "Immersive header → solid chrome (fadeStyle / scrollFadeDistance)"
+            config.secondaryTextProperties.numberOfLines = 0
+            cell.accessoryType = .disclosureIndicator
+            cell.backgroundColor = .secondarySystemGroupedBackground
+        case .colorSample:
+            config.text = colorRows[indexPath.row]
+            let hue = CGFloat(indexPath.row % 12) / 12.0
+            config.secondaryText = "Hue \(String(format: "%.2f", hue))"
+            cell.accessoryType = .none
+            cell.backgroundColor = UIColor(hue: hue, saturation: 0.35, brightness: 0.95, alpha: 1)
+        }
         cell.contentConfiguration = config
-        cell.backgroundColor = UIColor(hue: hue, saturation: 0.35, brightness: 0.95, alpha: 1)
         return cell
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        pushDetail()
+        switch RootRow.row(at: indexPath) {
+        case .scrollFade:
+            openScrollFade()
+        case .colorSample:
+            pushDetail()
+        }
     }
 }

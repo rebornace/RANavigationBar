@@ -9,7 +9,7 @@
 iOS 13+。Xcode：File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`。
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.5")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.6")
 ```
 
 - Objective-C：链接 `RANavigationBar`，然后 `@import RANavigationBar;`
@@ -66,6 +66,20 @@ nav.ra_customChromeContentHeight = 60.0;
 CGFloat top = [self ra_navigationChromeHeight];
 ```
 
+返回历史（代理栏，iOS 14+）：长按返回可跳到栈中任一页面；轻点仍只返回一层。竖栏交接时继续用系统返回菜单。
+
+样式插槽（布局仍由库管理，只填背景 / 标题内容）：
+
+```objc
+// 实现 RANavigationBarSlotProviding，或设置 appearance.slotProvider。
+- (UIView *)ra_navigationBarBackgroundSlotViewForBar:(RANavigationProxyBar *)bar
+                                      viewController:(UIViewController *)viewController {
+    return self.gradientView; // 由库按栏 bounds 布局
+}
+// 一般标题 / 按钮优先用 navigationItem.titleView 与 left/right items。
+// 整页自绘：-ra_ownsNavigationChrome 返回 YES。
+```
+
 滚动收起（对标 iOS 27 系统导航栏）。默认关闭，由页面的主滚动视图驱动：
 
 ```objc
@@ -80,13 +94,35 @@ appearance.restoration = .atScrollEdge // .automatic
 minimization = .never // 页面内单独设置
 ```
 
+滚动渐隐（沉浸 → 实色顶栏）。默认关闭，与滚动收起互不替代；按钮 tint 不随透明度改：
+
+```objc
+self.ra_fadeStyle = RANavigationBarFadeStyleScrollFade; // SolidTitleFade / None
+self.ra_scrollFadeDistance = 120.0; // 由主滚动视图自动驱动 alpha
+// 或：self.ra_fadeAlpha = progress; // 页面自己算 0…1
+```
+
+```swift
+fadeStyle = .scrollFade          // 背景透明→实色，标题同步淡入
+scrollFadeDistance = 120         // 由主滚动视图自动驱动 alpha
+// 或：fadeStyle = .scrollFade; fadeAlpha = progress // 页面自己算进度
+```
+
+滑动隐藏顶栏（系统 `hidesBarsOnSwipe`）。代理栏与竖向轨交接都支持，并一并隐藏 toolbar：
+
+```swift
+navigationController?.hidesBarsOnSwipe = true
+toolbarItems = [/* … */]
+navigationController?.setToolbarHidden(false, animated: true)
+```
+
 ## 示例
 
 ```bash
 open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
 ```
 
-含滚动收起开关、系统 `UINavigationBar` 对照页，以及实时 chrome 指标（便于在 iPhone Duo 侧边状态岛布局下核对）。
+根页：Liquid Glass / 高度 / 收起开关、实时 chrome 指标，以及 **Library demos → Scroll Fade**。导航按钮可进 System 对照、System Interactions、RA Interactions、Style Slots。Duo Closed（`verticalBarEdge`）时交回系统侧栏，横栏再切回 proxy。详见 [Examples/RANavigationBarDemo/README.zh-CN.md](Examples/RANavigationBarDemo/README.zh-CN.md)。
 
 [更新日志](CHANGELOG.md) · [路线图](Docs/ROADMAP.zh-CN.md)
 

@@ -5,6 +5,7 @@
 
 #import <UIKit/UIKit.h>
 #import "RANavigationBarMode.h"
+#import "RANavigationBarSlotProviding.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -29,8 +30,27 @@ NS_ASSUME_NONNULL_BEGIN
 /// Per-page restoration. Automatic follows the shared appearance.
 @property (nonatomic, assign) RANavigationBarMinimizationRestoration ra_minimizationRestoration;
 
+/// Immersive / scroll-fade style for this page's proxy bar. Default `None`.
+@property (nonatomic, assign) RANavigationBarFadeStyle ra_fadeStyle;
+/// Fade progress 0…1. When `ra_scrollFadeDistance` &gt; 0 and style is `ScrollFade`, the library
+/// updates this from the page's primary scroll view; otherwise the page sets it.
+@property (nonatomic, assign) CGFloat ra_fadeAlpha;
+/// Distance in points over which ScrollFade goes 0→1 from the top. `0` (default) = page-driven only.
+@property (nonatomic, assign) CGFloat ra_scrollFadeDistance;
+
 /// Proxy bar background. Default white; return clearColor to show page background.
 - (UIColor *)ra_navigationProxyBarBackgroundColor;
+
+/// Per-page slot provider. Default: `self` when it conforms to `RANavigationBarSlotProviding`,
+/// otherwise `RANavigationBarAppearance.sharedAppearance.slotProvider`.
+- (nullable id<RANavigationBarSlotProviding>)ra_navigationBarSlotProvider;
+
+/// Convenience background slot. Default nil. Prefer implementing `RANavigationBarSlotProviding`
+/// when you need both background and title slots.
+- (nullable UIView *)ra_navigationBarBackgroundSlotView;
+
+/// Convenience title slot used only when `navigationItem.titleView` is nil. Default nil.
+- (nullable UIView *)ra_navigationBarTitleSlotView;
 
 /// Per-controller interactive-pop lock. Honored by the built-in pan and by FDFullscreenPopGesture when linked.
 @property (nonatomic, assign) BOOL ra_interactivePopDisabled;

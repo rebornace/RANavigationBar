@@ -8,6 +8,7 @@
 
 #import "RANavigationBarMinimizer.h"
 #import "RANavigationBarAppearance.h"
+#import "RANavigationController.h"
 #import "RANavigationProxyBar.h"
 #import "UIViewController+RANavigationBar.h"
 
@@ -36,6 +37,10 @@ static const CFTimeInterval kRAAnimationDuration = 0.28;
 @property (nonatomic, assign) CGFloat animationFrom;
 @property (nonatomic, assign) CGFloat animationTo;
 @property (nonatomic, assign) BOOL applyingLayout;
+@property (nonatomic, assign) BOOL drivesSystemVerticalBar;
+@property (nonatomic, assign) CGFloat systemVerticalProgress;
+@property (nonatomic, assign) BOOL hidesBarsOnSwipe;
+@property (nonatomic, assign, readwrite) BOOL barsHiddenBySwipe;
 @end
 
 @implementation RAWeakLinkTarget
@@ -72,12 +77,20 @@ static const CFTimeInterval kRAAnimationDuration = 0.28;
     if (!viewController || !viewController.isViewLoaded || [viewController ra_ownsNavigationChrome]) {
         return;
     }
+    UINavigationController *nav = viewController.navigationController;
+    BOOL systemVertical = [nav isKindOfClass:[RANavigationController class]] &&
+        ((RANavigationController *)nav).ra_usingSystemVerticalBar;
+    BOOL swipeHide = nav.hidesBarsOnSwipe;
 
     RANavigationBarMinimizationBehavior behavior = viewController.ra_minimizationBehavior;
     if (behavior == RANavigationBarMinimizationBehaviorAutomatic) {
         behavior = [RANavigationBarAppearance sharedAppearance].minimizationBehavior;
     }
     if (behavior == RANavigationBarMinimizationBehaviorAutomatic) {
+        behavior = RANavigationBarMinimizationBehaviorNever;
+    }
+    // Progressive collapse and swipe-hide are different jobs. Prefer swipe-hide when enabled.
+    if (swipeHide) {
         behavior = RANavigationBarMinimizationBehaviorNever;
     }
     RANavigationBarMinimizationRestoration restoration = viewController.ra_minimizationRestoration;
@@ -88,15 +101,19 @@ static const CFTimeInterval kRAAnimationDuration = 0.28;
     BOOL unchanged = (self.viewController == viewController &&
                       self.behavior == behavior &&
                       self.restoration == restoration &&
-                      (behavior == RANavigationBarMinimizationBehaviorNever || self.scrollView != nil));
+                      self.drivesSystemVerticalBar == systemVertical &&
+                      self.hidesBarsOnSwipe == swipeHide &&
+                      ((behavior == RANavigationBarMinimizationBehaviorNever && !swipeHide) || self.scrollView != nil));
     if (unchanged) {
         return;
     }
     self.viewController = viewController;
     self.behavior = behavior;
     self.restoration = restoration;
+    self.drivesSystemVerticalBar = systemVertical;
+    self.hidesBarsOnSwipe = swipeHide;
 
-    UIScrollView *scroll = (behavior == RANavigationBarMinimizationBehaviorNever)
+    UIScrollView *scroll = (behavior == RANavigationBarMinimizationBehaviorNever && !swipeHide)
         ? nil
         : [self ra_primaryScrollViewOfViewController:viewController];
     if (scroll != self.scrollView) {
@@ -105,7 +122,16 @@ static const CFTimeInterval kRAAnimationDuration = 0.28;
         [scroll.panGestureRecognizer addTarget:self action:@selector(ra_handlePan:)];
     }
     if (!scroll) {
-        [self ra_setAmount:0.0 animated:YES];
+        if (swipeHide) {
+            // Keep current latch; nothing to track yet.
+        } else if (systemVertical) {
+            self.systemVerticalProgress = 0.0;
+            if (self.applySystemVerticalCollapse) {
+                self.applySystemVerticalCollapse(0.0, YES);
+            }
+        } else {
+            [self ra_setAmount:0.0 animated:YES];
+        }
     }
 }
 
@@ -117,7 +143,20 @@ static const CFTimeInterval kRAAnimationDuration = 0.28;
     [self.scrollView.panGestureRecognizer removeTarget:self action:@selector(ra_handlePan:)];
     self.scrollView = nil;
     UIViewController *vc = self.viewController;
+    BOOL wasSystemVertical = self.drivesSystemVerticalBar;
+    CGFloat systemProgress = self.systemVerticalProgress;
+    BOOL wasSwipeHidden = self.barsHiddenBySwipe;
+    self.drivesSystemVerticalBar = NO;
+    self.systemVerticalProgress = 0.0;
+    self.hidesBarsOnSwipe = NO;
+    self.barsHiddenBySwipe = NO;
     self.viewController = nil;
+    if (wasSwipeHidden && self.applyBarsHidden) {
+        self.applyBarsHidden(NO, NO);
+    }
+    if (wasSystemVertical && systemProgress > 0.0 && self.applySystemVerticalCollapse) {
+        self.applySystemVerticalCollapse(0.0, YES);
+    }
     RANavigationProxyBar *bar = vc.ra_navigationBar;
     if (bar && bar.minimizedAmount > 0.0) {
         bar.minimizedAmount = 0.0;
@@ -156,8 +195,22 @@ static const CFTimeInterval kRAAnimationDuration = 0.28;
 - (void)ra_handlePan:(UIPanGestureRecognizer *)pan
 {
     UIScrollView *scroll = self.scrollView;
+    if (!scroll) {
+        return;
+    }
+    if (self.hidesBarsOnSwipe) {
+        [self ra_handleSwipeHidePan:pan scroll:scroll];
+        return;
+    }
+    if (self.behavior == RANavigationBarMinimizationBehaviorNever) {
+        return;
+    }
+    if (self.drivesSystemVerticalBar) {
+        [self ra_handleSystemVerticalPan:pan scroll:scroll];
+        return;
+    }
     RANavigationProxyBar *bar = self.viewController.ra_navigationBar;
-    if (!scroll || !bar || self.behavior == RANavigationBarMinimizationBehaviorNever) {
+    if (!bar) {
         return;
     }
 
@@ -217,8 +270,146 @@ static const CFTimeInterval kRAAnimationDuration = 0.28;
     }
 }
 
+/// Binary sticky hide/show matching `UINavigationController.hidesBarsOnSwipe`.
+- (void)ra_handleSwipeHidePan:(UIPanGestureRecognizer *)pan scroll:(UIScrollView *)scroll
+{
+    switch (pan.state) {
+        case UIGestureRecognizerStateBegan: {
+            self.tracking = YES;
+            [pan setTranslation:CGPointZero inView:scroll];
+            break;
+        }
+        case UIGestureRecognizerStateChanged: {
+            if (!self.tracking) {
+                return;
+            }
+            CGFloat topEdge = -scroll.adjustedContentInset.top;
+            if (scroll.contentOffset.y <= topEdge + 1.0 && self.barsHiddenBySwipe) {
+                self.barsHiddenBySwipe = NO;
+                if (self.applyBarsHidden) {
+                    self.applyBarsHidden(NO, YES);
+                }
+                [pan setTranslation:CGPointZero inView:scroll];
+            }
+            break;
+        }
+        case UIGestureRecognizerStateEnded:
+        case UIGestureRecognizerStateCancelled:
+        case UIGestureRecognizerStateFailed: {
+            self.tracking = NO;
+            CGFloat topEdge = -scroll.adjustedContentInset.top;
+            if (scroll.contentOffset.y <= topEdge + 1.0) {
+                if (self.barsHiddenBySwipe) {
+                    self.barsHiddenBySwipe = NO;
+                    if (self.applyBarsHidden) {
+                        self.applyBarsHidden(NO, YES);
+                    }
+                }
+                break;
+            }
+            CGPoint velocity = [pan velocityInView:scroll];
+            CGPoint translation = [pan translationInView:scroll];
+            // Finger up / content moving up → hide; finger down → show.
+            BOOL hide = (velocity.y < -120.0) || (translation.y < -40.0 && velocity.y <= 0.0);
+            BOOL show = (velocity.y > 120.0) || (translation.y > 40.0 && velocity.y >= 0.0);
+            if (hide && !self.barsHiddenBySwipe) {
+                self.barsHiddenBySwipe = YES;
+                if (self.applyBarsHidden) {
+                    self.applyBarsHidden(YES, YES);
+                }
+            } else if (show && self.barsHiddenBySwipe) {
+                self.barsHiddenBySwipe = NO;
+                if (self.applyBarsHidden) {
+                    self.applyBarsHidden(NO, YES);
+                }
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+/// System vertical rail: opaque white chrome must clear on scroll, but side-rail buttons
+/// stay visible (UIKit verticalBarEdge). Drive chrome-only collapse from the scroll pan.
+- (void)ra_handleSystemVerticalPan:(UIPanGestureRecognizer *)pan scroll:(UIScrollView *)scroll
+{
+    const CGFloat kTravelForFullHide = 72.0;
+    switch (pan.state) {
+        case UIGestureRecognizerStateBegan: {
+            self.tracking = YES;
+            self.amountAtTouchDown = self.systemVerticalProgress * kTravelForFullHide;
+            self.peakAmountInGesture = self.amountAtTouchDown;
+            [pan setTranslation:CGPointZero inView:scroll];
+            break;
+        }
+        case UIGestureRecognizerStateChanged: {
+            if (!self.tracking) {
+                return;
+            }
+            CGPoint translation = [pan translationInView:scroll];
+            CGFloat travel = (self.behavior == RANavigationBarMinimizationBehaviorOnScrollDown)
+                ? -translation.y
+                : translation.y;
+            CGFloat target = self.amountAtTouchDown + travel;
+            BOOL collapsesOnDown = (self.behavior == RANavigationBarMinimizationBehaviorOnScrollDown);
+            if (collapsesOnDown) {
+                CGFloat topEdge = -scroll.adjustedContentInset.top;
+                if (scroll.contentOffset.y <= topEdge + 0.5) {
+                    target = 0.0;
+                    self.peakAmountInGesture = 0.0;
+                    self.amountAtTouchDown = 0.0;
+                    [pan setTranslation:CGPointZero inView:scroll];
+                } else if (self.restoration == RANavigationBarMinimizationRestorationAtScrollEdge) {
+                    self.peakAmountInGesture = MAX(self.peakAmountInGesture, target);
+                    target = self.peakAmountInGesture;
+                }
+            }
+            CGFloat progress = MAX(0.0, MIN(1.0, target / kTravelForFullHide));
+            self.systemVerticalProgress = progress;
+            if (self.applySystemVerticalCollapse) {
+                self.applySystemVerticalCollapse(progress, NO);
+            }
+            break;
+        }
+        case UIGestureRecognizerStateEnded:
+        case UIGestureRecognizerStateCancelled:
+        case UIGestureRecognizerStateFailed: {
+            self.tracking = NO;
+            BOOL collapsesOnDown = (self.behavior == RANavigationBarMinimizationBehaviorOnScrollDown);
+            if (collapsesOnDown &&
+                self.restoration == RANavigationBarMinimizationRestorationAtScrollEdge) {
+                CGFloat topEdge = -scroll.adjustedContentInset.top;
+                if (scroll.contentOffset.y <= topEdge + 1.0) {
+                    self.systemVerticalProgress = 0.0;
+                }
+            } else {
+                CGPoint velocity = [scroll.panGestureRecognizer velocityInView:scroll];
+                BOOL flickExpand = collapsesOnDown ? (velocity.y > 200.0) : (velocity.y < -200.0);
+                BOOL flickCollapse = collapsesOnDown ? (velocity.y < -200.0) : (velocity.y > 200.0);
+                if (flickExpand) {
+                    self.systemVerticalProgress = 0.0;
+                } else if (flickCollapse) {
+                    self.systemVerticalProgress = 1.0;
+                } else {
+                    self.systemVerticalProgress = (self.systemVerticalProgress >= 0.5) ? 1.0 : 0.0;
+                }
+            }
+            if (self.applySystemVerticalCollapse) {
+                self.applySystemVerticalCollapse(self.systemVerticalProgress, YES);
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
 - (void)ra_finishInteraction
 {
+    if (self.drivesSystemVerticalBar) {
+        return;
+    }
     UIScrollView *scroll = self.scrollView;
     RANavigationProxyBar *bar = self.viewController.ra_navigationBar;
     if (!bar) {

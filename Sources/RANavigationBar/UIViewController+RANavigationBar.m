@@ -10,6 +10,7 @@
 #import "UINavigationBarAppearance+RANavigationBar.h"
 #import "RANavigationBarUtilities.h"
 #import "RANavigationBarMode.h"
+#import "RANavigationBarAppearance.h"
 #import "RANavigationBarAppearanceInternal.h"
 
 #import <objc/runtime.h>
@@ -30,6 +31,9 @@ static const void *kRAViewControllerNavigationBarKey = &kRAViewControllerNavigat
 static const void *kRAInteractivePopDisabledKey = &kRAInteractivePopDisabledKey;
 static const void *kRAMinimizationBehaviorKey = &kRAMinimizationBehaviorKey;
 static const void *kRAMinimizationRestorationKey = &kRAMinimizationRestorationKey;
+static const void *kRAFadeStyleKey = &kRAFadeStyleKey;
+static const void *kRAFadeAlphaKey = &kRAFadeAlphaKey;
+static const void *kRAScrollFadeDistanceKey = &kRAScrollFadeDistanceKey;
 
 static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 {
@@ -43,8 +47,13 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 
 @interface UIViewController (RANavigationBarInternal)
 - (void)ra_minimizationConfigurationDidChange;
+- (void)ra_fadeConfigurationDidChange;
 - (void)ra_setNavigationBar:(nullable RANavigationProxyBar *)bar;
 - (void)ra_applyNavigationBarButtonTitleStyle;
+- (void)ra_syncFadeToNavigationBar;
+- (void)ra_attachScrollFadeTrackingIfNeeded;
+- (void)ra_applyScrollFadeAlphaFromPrimaryScrollView;
+- (nullable UIScrollView *)ra_primaryScrollViewForFade;
 @end
 
 @implementation UIViewController (RANavigationBar)
@@ -112,6 +121,133 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
     }
 }
 
+- (void)setRa_fadeStyle:(RANavigationBarFadeStyle)style
+{
+    objc_setAssociatedObject(self, kRAFadeStyleKey, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self ra_fadeConfigurationDidChange];
+}
+
+- (RANavigationBarFadeStyle)ra_fadeStyle
+{
+    NSNumber *value = objc_getAssociatedObject(self, kRAFadeStyleKey);
+    return value ? (RANavigationBarFadeStyle)value.integerValue : RANavigationBarFadeStyleNone;
+}
+
+- (void)setRa_fadeAlpha:(CGFloat)alpha
+{
+    CGFloat clamped = MAX(0.0, MIN(1.0, alpha));
+    objc_setAssociatedObject(self, kRAFadeAlphaKey, @(clamped), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self ra_syncFadeToNavigationBar];
+}
+
+- (CGFloat)ra_fadeAlpha
+{
+    NSNumber *value = objc_getAssociatedObject(self, kRAFadeAlphaKey);
+    return value ? value.doubleValue : 1.0;
+}
+
+- (void)setRa_scrollFadeDistance:(CGFloat)distance
+{
+    objc_setAssociatedObject(self, kRAScrollFadeDistanceKey, @(MAX(0.0, distance)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self ra_attachScrollFadeTrackingIfNeeded];
+}
+
+- (CGFloat)ra_scrollFadeDistance
+{
+    NSNumber *value = objc_getAssociatedObject(self, kRAScrollFadeDistanceKey);
+    return value ? value.doubleValue : 0.0;
+}
+
+- (void)ra_fadeConfigurationDidChange
+{
+    [self ra_syncFadeToNavigationBar];
+}
+
+- (void)ra_attachScrollFadeTrackingIfNeeded
+{
+    static const void *kRAFadeTrackedScrollKey = &kRAFadeTrackedScrollKey;
+    UIScrollView *previous = objc_getAssociatedObject(self, kRAFadeTrackedScrollKey);
+    BOOL wants = (self.ra_fadeStyle == RANavigationBarFadeStyleScrollFade && self.ra_scrollFadeDistance >= 1.0);
+    UIScrollView *scroll = wants ? [self ra_primaryScrollViewForFade] : nil;
+    if (previous && previous != scroll) {
+        [previous.panGestureRecognizer removeTarget:self action:@selector(ra_handleScrollFadePan:)];
+        objc_setAssociatedObject(self, kRAFadeTrackedScrollKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    }
+    if (scroll && scroll != previous) {
+        [scroll.panGestureRecognizer addTarget:self action:@selector(ra_handleScrollFadePan:)];
+        objc_setAssociatedObject(self, kRAFadeTrackedScrollKey, scroll, OBJC_ASSOCIATION_ASSIGN);
+    }
+}
+
+- (void)ra_handleScrollFadePan:(UIPanGestureRecognizer *)pan
+{
+    (void)pan;
+    [self ra_applyScrollFadeAlphaFromPrimaryScrollView];
+}
+
+- (void)ra_applyScrollFadeAlphaFromPrimaryScrollView
+{
+    if (self.ra_fadeStyle != RANavigationBarFadeStyleScrollFade) {
+        return;
+    }
+    CGFloat distance = self.ra_scrollFadeDistance;
+    if (distance < 1.0) {
+        return;
+    }
+    UIScrollView *scroll = [self ra_primaryScrollViewForFade];
+    if (!scroll) {
+        return;
+    }
+    CGFloat y = scroll.contentOffset.y + scroll.adjustedContentInset.top;
+    CGFloat alpha = MAX(0.0, MIN(1.0, y / distance));
+    if (fabs(alpha - self.ra_fadeAlpha) < 0.002) {
+        return;
+    }
+    objc_setAssociatedObject(self, kRAFadeAlphaKey, @(alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self.ra_navigationBar ra_setFadeAlpha:alpha];
+}
+
+- (void)ra_syncFadeToNavigationBar
+{
+    RANavigationProxyBar *bar = self.ra_navigationBar;
+    if (bar) {
+        [bar ra_setFadeStyle:self.ra_fadeStyle];
+        [bar ra_setFadeAlpha:self.ra_fadeAlpha];
+    }
+    [self ra_attachScrollFadeTrackingIfNeeded];
+}
+
+- (nullable UIScrollView *)ra_primaryScrollViewForFade
+{
+    if (!self.isViewLoaded) {
+        return nil;
+    }
+    for (NSString *key in @[ @"tableView", @"collectionView", @"scrollView" ]) {
+        @try {
+            id value = [self valueForKey:key];
+            if ([value isKindOfClass:[UIScrollView class]] && [(UIView *)value isDescendantOfView:self.view]) {
+                return value;
+            }
+        } @catch (__unused NSException *exception) {
+        }
+    }
+    CGFloat width = CGRectGetWidth(self.view.bounds);
+    for (UIView *subview in self.view.subviews) {
+        if ([subview isKindOfClass:[UIScrollView class]] &&
+            CGRectGetWidth(subview.frame) >= width * 0.9 &&
+            ((UIScrollView *)subview).isScrollEnabled) {
+            return (UIScrollView *)subview;
+        }
+    }
+    return nil;
+}
+
+- (void)ra_updateScrollFadeFromScrollViewIfNeeded
+{
+    [self ra_attachScrollFadeTrackingIfNeeded];
+    [self ra_applyScrollFadeAlphaFromPrimaryScrollView];
+}
+
 - (BOOL)ra_prefersImmersiveNavigationBar
 {
     return NO;
@@ -124,12 +260,17 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 
 - (CGFloat)ra_navigationChromeHeight
 {
+    UINavigationController *nav = self.navigationController;
+    if ([nav isKindOfClass:[RANavigationController class]] &&
+        ((RANavigationController *)nav).ra_usingSystemVerticalBar) {
+        // Vertical rail lives in the side safe-area; no top chrome height to reserve.
+        return 0.0;
+    }
     RANavigationProxyBar *bar = self.ra_navigationBar;
     if (bar && !bar.hidden && bar.superview) {
         return bar.barHeight - bar.minimizedAmount;
     }
     CGFloat status = RANavigationBarStatusBarHeight();
-    UINavigationController *nav = self.navigationController;
     if ([nav isKindOfClass:[RANavigationController class]]) {
         RANavigationController *raNav = (RANavigationController *)nav;
         CGFloat systemBar = CGRectGetHeight(raNav.navigationBar.bounds);
@@ -157,6 +298,24 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 - (UIColor *)ra_navigationProxyBarBackgroundColor
 {
     return [RANavigationBarAppearance sharedAppearance].backgroundColor ?: [UIColor whiteColor];
+}
+
+- (nullable id<RANavigationBarSlotProviding>)ra_navigationBarSlotProvider
+{
+    if ([self conformsToProtocol:@protocol(RANavigationBarSlotProviding)]) {
+        return (id<RANavigationBarSlotProviding>)self;
+    }
+    return [RANavigationBarAppearance sharedAppearance].slotProvider;
+}
+
+- (nullable UIView *)ra_navigationBarBackgroundSlotView
+{
+    return nil;
+}
+
+- (nullable UIView *)ra_navigationBarTitleSlotView
+{
+    return nil;
 }
 
 - (void)ra_setupOpaqueSystemNavigationBar

@@ -18,6 +18,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// iOS 26+: hide shared Liquid Glass background on bar button items.
 - (void)ra_disableLiquidGlassIfNeeded;
 
+/// iOS 26+: show shared Liquid Glass background again (system vertical rail / Glass On).
+- (void)ra_enableLiquidGlassIfNeeded;
+
 + (instancetype)ra_itemWithTitle:(NSString *)title
                           target:(nullable id)target
                           action:(nullable SEL)action;

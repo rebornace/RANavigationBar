@@ -6,4 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Compiles to a no-op on Xcode 16 / pre-iOS 27 SDKs (CI).
 void DemoApplySystemNavigationMinimization(UINavigationItem *item, NSInteger segmentIndex);
 
+/// Duo vertical-bar edge readout for chrome metrics (`leading` / `trailing` / `none` / `n/a`).
+NSString *DemoVerticalBarEdgeDescription(UITraitCollection * _Nullable traits);
+
 NS_ASSUME_NONNULL_END

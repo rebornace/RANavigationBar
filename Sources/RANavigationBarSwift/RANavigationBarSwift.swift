@@ -48,6 +48,16 @@ public enum RAMinimizationRestoration: Int {
     }
 }
 
+public enum RAFadeStyle: Int {
+    case none = 0
+    case scrollFade = 1
+    case solidTitleFade = 2
+
+    public var objcValue: RANavigationBarFadeStyle {
+        RANavigationBarFadeStyle(rawValue: rawValue) ?? .none
+    }
+}
+
 public var preferredSystemContentRowHeight: CGFloat {
     RANavigationPreferredSystemContentRowHeight()
 }
@@ -106,13 +116,48 @@ public extension UIViewController {
         set { ra_minimizationRestoration = newValue.objcValue }
     }
 
+    var fadeStyle: RAFadeStyle {
+        get { RAFadeStyle(rawValue: Int(ra_fadeStyle.rawValue)) ?? .none }
+        set { ra_fadeStyle = newValue.objcValue }
+    }
+
+    var fadeAlpha: CGFloat {
+        get { ra_fadeAlpha }
+        set { ra_fadeAlpha = newValue }
+    }
+
+    /// Points of scroll over which `scrollFade` goes 0→1. `0` = page sets `fadeAlpha` itself.
+    var scrollFadeDistance: CGFloat {
+        get { ra_scrollFadeDistance }
+        set { ra_scrollFadeDistance = newValue }
+    }
+
     var interactivePopDisabled: Bool {
         get { ra_interactivePopDisabled }
         set { ra_interactivePopDisabled = newValue }
     }
 
+    /// Resolved slot provider: `self` when conforming, else shared appearance `slotProvider`.
+    var navigationBarSlotProvider: RANavigationBarSlotProviding? {
+        ra_navigationBarSlotProvider()
+    }
+
     func setupOpaqueSystemNavigationBar() {
         ra_setupOpaqueSystemNavigationBar()
+    }
+}
+
+public extension RANavigationProxyBar {
+    func setFadeStyle(_ style: RAFadeStyle) {
+        ra_setFadeStyle(style.objcValue)
+    }
+
+    func setFadeAlpha(_ alpha: CGFloat) {
+        ra_setFadeAlpha(alpha)
+    }
+
+    func reloadContentSlots() {
+        ra_reloadContentSlots()
     }
 }
 

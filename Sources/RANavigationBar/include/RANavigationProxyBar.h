@@ -21,6 +21,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) CGFloat customContentHeight;
 @property (nonatomic, assign) RANavigationLiquidGlassMode liquidGlassMode;
 
+/// Immersive / scroll-fade mode. Default `RANavigationBarFadeStyleNone`.
+@property (nonatomic, assign, readonly) RANavigationBarFadeStyle fadeStyle;
+/// Fade progress 0…1 (0 = fully clear chrome for ScrollFade). Default 1.
+@property (nonatomic, assign, readonly) CGFloat fadeAlpha;
+
 - (void)ra_layoutInHostView:(UIView *)hostView;
 - (void)ra_layoutInNavigationView:(UIView *)navView;
 
@@ -40,6 +45,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)ra_setBarBackgroundColor:(UIColor *)color;
 - (void)ra_detachHostedTitleViewForOwnedChrome;
+
+/// Configure immersive / scroll-fade style (`None` / `ScrollFade` / `SolidTitleFade`).
+- (void)ra_setFadeStyle:(RANavigationBarFadeStyle)style;
+
+/// Update fade progress (0…1). O(1) paint of background + title; does not rebuild buttons or change icon tint.
+- (void)ra_setFadeAlpha:(CGFloat)alpha;
+
+/// Refresh constrained background / title slots from the bound view controller + appearance.
+- (void)ra_reloadContentSlots;
 
 + (BOOL)ra_isPlaceholderTitleView:(nullable UIView *)view;
 

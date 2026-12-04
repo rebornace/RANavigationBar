@@ -37,7 +37,7 @@ static const CGFloat kRABarButtonSide = 44.0;
     };
 }
 
-- (void)ra_disableLiquidGlassIfNeeded
+- (void)ra_setHidesSharedBackground:(BOOL)hidden
 {
     if (@available(iOS 26.0, *)) {
         // Appearance proxies and background threads crash if they write the real item.
@@ -49,12 +49,35 @@ static const CGFloat kRABarButtonSide = 44.0;
             return;
         }
         @try {
-            if (![[self valueForKey:@"hidesSharedBackground"] boolValue]) {
-                [self setValue:@YES forKey:@"hidesSharedBackground"];
+            NSNumber *current = [self valueForKey:@"hidesSharedBackground"];
+            if (current.boolValue != hidden) {
+                [self setValue:@(hidden) forKey:@"hidesSharedBackground"];
             }
         } @catch (__unused NSException *exception) {
         }
+        // Prefer sharing a platter with neighbors when glass is visible.
+        if (!hidden) {
+            SEL shareSetter = NSSelectorFromString(@"setSharesBackground:");
+            if ([self respondsToSelector:shareSetter]) {
+                @try {
+                    if (![[self valueForKey:@"sharesBackground"] boolValue]) {
+                        [self setValue:@YES forKey:@"sharesBackground"];
+                    }
+                } @catch (__unused NSException *exception) {
+                }
+            }
+        }
     }
+}
+
+- (void)ra_disableLiquidGlassIfNeeded
+{
+    [self ra_setHidesSharedBackground:YES];
+}
+
+- (void)ra_enableLiquidGlassIfNeeded
+{
+    [self ra_setHidesSharedBackground:NO];
 }
 
 - (void)ra_applyDefaultTitleStyle

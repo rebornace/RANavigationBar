@@ -1,4 +1,5 @@
 import UIKit
+import RANavigationBar
 
 /// Same colorful list as the RA demo root, hosted in a plain UINavigationController
 /// so you can compare iOS 27 system bar minimization side by side.
@@ -15,17 +16,16 @@ final class DemoSystemCompareViewController: UIViewController {
         super.viewDidLoad()
         title = "System Nav Bar"
         view.backgroundColor = .systemBackground
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            title: "Close",
-            style: .plain,
+        applySystemChromeAppearance()
+        // Same symbol set as RA root (Close here vs System there; trailing Push + Share match).
+        navigationItem.leftBarButtonItem = DemoBarButtons.closeItem(
             target: self,
             action: #selector(close)
         )
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "Push",
-            style: .plain,
+        navigationItem.rightBarButtonItems = DemoBarButtons.pushAndShareItems(
             target: self,
-            action: #selector(pushDetail)
+            push: #selector(pushDetail),
+            share: #selector(sharePlaceholder(_:))
         )
 
         configureHeader()
@@ -33,11 +33,25 @@ final class DemoSystemCompareViewController: UIViewController {
         applySystemMinimization()
     }
 
+    /// Keep system compare chromeless + label tint so Glass A/B matches the RA proxy.
+    private func applySystemChromeAppearance() {
+        guard let navigationBar = navigationController?.navigationBar else { return }
+        let tint = UIColor.label
+        let appearance = UINavigationBarAppearance.ra_liquidGlassAppearance(withTintColor: tint)
+        UINavigationBarAppearance.ra_apply(appearance, to: navigationBar, translucent: true)
+        navigationBar.tintColor = tint
+        navigationBar.prefersLargeTitles = false
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         refreshMetrics()
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        refreshMetrics()
+    }
 
     private func configureHeader() {
         behaviorControl.selectedSegmentIndex = 1
@@ -47,7 +61,9 @@ final class DemoSystemCompareViewController: UIViewController {
         note.numberOfLines = 0
         note.font = .preferredFont(forTextStyle: .footnote)
         note.textColor = .secondaryLabel
-        note.text = "Plain UINavigationController + UINavigationBar. Same list as the RA demo. Compare collapse feel with RA’s proxy bar."
+        note.text = """
+        Plain UINavigationController + UINavigationBar. On iPhone Duo Closed (outer), symbol items move into the side rail — watch metrics `vEdge:trailing` / `leading`. Title-only buttons stay on the top bar. Trailing Push + Share match the RA demo root.
+        """
 
         let stack = UIStackView(arrangedSubviews: [
             label("Collapse on scroll (system)"),
@@ -128,6 +144,24 @@ final class DemoSystemCompareViewController: UIViewController {
         navigationController?.pushViewController(detail, animated: true)
     }
 
+    @objc private func sharePlaceholder(_ sender: Any?) {
+        let sheet = UIActivityViewController(activityItems: ["RANavigationBar Demo"], applicationActivities: nil)
+        if let popover = sheet.popoverPresentationController {
+            if let item = sender as? UIBarButtonItem {
+                popover.barButtonItem = item
+            } else if let button = sender as? UIView {
+                popover.sourceView = button
+                popover.sourceRect = button.bounds
+            } else if let item = navigationItem.rightBarButtonItems?.last {
+                popover.barButtonItem = item
+            } else {
+                popover.sourceView = view
+                popover.sourceRect = CGRect(x: view.bounds.maxX - 44, y: view.safeAreaInsets.top, width: 44, height: 44)
+            }
+        }
+        present(sheet, animated: true)
+    }
+
     @objc private func close() {
         dismiss(animated: true)
     }
@@ -156,23 +190,50 @@ extension DemoSystemCompareViewController: UITableViewDataSource, UITableViewDel
 }
 
 final class DemoSystemCompareDetailViewController: UIViewController {
+    private let metricsLabel = DemoChromeMetrics.makeLabel()
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "System Detail"
         view.backgroundColor = .systemBackground
 
+        navigationItem.rightBarButtonItem = DemoBarButtons.starItem(
+            target: self,
+            action: #selector(starPlaceholder)
+        )
+
         let label = UILabel()
         label.translatesAutoresizingMaskIntoConstraints = false
         label.numberOfLines = 0
         label.font = .preferredFont(forTextStyle: .body)
-        label.text = "System UINavigationController push. Pop to return to the system comparison list."
+        label.text = "System UINavigationController push. On Duo Closed (outer), Back + Star should sit in the side rail. Pop to return. Star matches the RA detail page."
+
+        metricsLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(label)
+        view.addSubview(metricsLabel)
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
             label.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
-            label.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24)
+            label.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            metricsLabel.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+            metricsLabel.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+            metricsLabel.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 16)
         ])
 
         DemoApplySystemNavigationMinimization(navigationItem, 1)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        metricsLabel.text = DemoChromeMetrics.text(for: self, scrollView: nil, chromeHeight: view.safeAreaInsets.top)
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        metricsLabel.text = DemoChromeMetrics.text(for: self, scrollView: nil, chromeHeight: view.safeAreaInsets.top)
+    }
+
+    @objc private func starPlaceholder() {
+        // No-op: layout compare only.
     }
 }

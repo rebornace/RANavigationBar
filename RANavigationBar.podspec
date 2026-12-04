@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'RANavigationBar'
-  s.version          = '0.1.5'
+  s.version          = '0.1.6'
   s.summary          = 'Highly customizable UIKit navigation chrome with optional Liquid Glass mode.'
   s.description      = <<-DESC
     RANavigationBar provides configurable UIKit navigation chrome (height, style, Liquid Glass).

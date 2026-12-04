@@ -9,11 +9,16 @@
 /* Begin PBXBuildFile section */
 		F2A3B4C5D60718293A4B5C6D /* DemoSystemMinimization.m in Sources */ = {isa = PBXBuildFile; fileRef = E1F2A3B4C5D60718293A4B5C /* DemoSystemMinimization.m */; };
 		D4E5F60718293A4B5C6D7E8F /* DemoChromeMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F60718293A4B5C6D7E /* DemoChromeMetrics.swift */; };
+		A9B0C1D2E3F405162738495A /* DemoBarButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98A0B1C2D3E405162738495A /* DemoBarButtons.swift */; };
 		B2C3D4E5F60718293A4B5C6D /* DemoSystemCompareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* DemoSystemCompareViewController.swift */; };
 		B14CD71109024AEE8BBEC4C1 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC8474FE219416B96B90A7C /* AppDelegate.swift */; };
 		B14CD71109024AEE8BBEC4C2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC8474FE219416B96B90A7D /* SceneDelegate.swift */; };
 		B14CD71109024AEE8BBEC4C3 /* DemoRootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 247F7AA928FA446492EA1B25 /* DemoRootViewController.swift */; };
 		B14CD71109024AEE8BBEC4C4 /* DemoDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E59B566E9B458D95798FDD /* DemoDetailViewController.swift */; };
+		F7E8D9C0B1A2938475664738 /* DemoStyleSlotsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D5C4B3A291807564534221 /* DemoStyleSlotsViewController.swift */; };
+		A0B1C2D3E4F5061728394A5B /* DemoSystemInteractionsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0C1D2E3F405162738495A6B /* DemoSystemInteractionsViewController.swift */; };
+		C1D2E3F405162738495A6B7C /* DemoRAInteractionsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E2F3A405162738495A6B7C /* DemoRAInteractionsViewController.swift */; };
+		E2F3A405162738495A6B7C8D /* DemoScrollFadeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A3B405162738495A6B7C8D /* DemoScrollFadeViewController.swift */; };
 		D2A52BFE97C54DE09D3F3DFF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3E6D2F9D425C42BEACA8D016 /* Assets.xcassets */; };
 		42BD509D3C52446F8CED27FB /* RANavigationBar in Frameworks */ = {isa = PBXBuildFile; productRef = 42BD509D3C52446F8CED27F1 /* RANavigationBar */; };
 		42BD509D3C52446F8CED27FC /* RANavigationBarSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 42BD509D3C52446F8CED27F2 /* RANavigationBarSwift */; };
@@ -24,12 +29,17 @@
 		A3B4C5D60718293A4B5C6D7E /* DemoSystemMinimization.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DemoSystemMinimization.h; sourceTree = "<group>"; };
 		E1F2A3B4C5D60718293A4B5C /* DemoSystemMinimization.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DemoSystemMinimization.m; sourceTree = "<group>"; };
 		C3D4E5F60718293A4B5C6D7E /* DemoChromeMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoChromeMetrics.swift; sourceTree = "<group>"; };
+		98A0B1C2D3E405162738495A /* DemoBarButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoBarButtons.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5C /* DemoSystemCompareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSystemCompareViewController.swift; sourceTree = "<group>"; };
 		2E77BC7ADC9447EAAA6057C3 /* RANavigationBarDemo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RANavigationBarDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AFC8474FE219416B96B90A7C /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		AFC8474FE219416B96B90A7D /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		247F7AA928FA446492EA1B25 /* DemoRootViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoRootViewController.swift; sourceTree = "<group>"; };
 		D1E59B566E9B458D95798FDD /* DemoDetailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoDetailViewController.swift; sourceTree = "<group>"; };
+		E6D5C4B3A291807564534221 /* DemoStyleSlotsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoStyleSlotsViewController.swift; sourceTree = "<group>"; };
+		B0C1D2E3F405162738495A6B /* DemoSystemInteractionsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSystemInteractionsViewController.swift; sourceTree = "<group>"; };
+		D1E2F3A405162738495A6B7C /* DemoRAInteractionsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoRAInteractionsViewController.swift; sourceTree = "<group>"; };
+		F2A3B405162738495A6B7C8D /* DemoScrollFadeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoScrollFadeViewController.swift; sourceTree = "<group>"; };
 		046042C941DD42B98FF696B1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		3E6D2F9D425C42BEACA8D016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -63,11 +73,16 @@
 				AFC8474FE219416B96B90A7D /* SceneDelegate.swift */,
 				247F7AA928FA446492EA1B25 /* DemoRootViewController.swift */,
 				A1B2C3D4E5F60718293A4B5C /* DemoSystemCompareViewController.swift */,
+				98A0B1C2D3E405162738495A /* DemoBarButtons.swift */,
 				C3D4E5F60718293A4B5C6D7E /* DemoChromeMetrics.swift */,
 				A3B4C5D60718293A4B5C6D7E /* DemoSystemMinimization.h */,
 				E1F2A3B4C5D60718293A4B5C /* DemoSystemMinimization.m */,
 				B4C5D60718293A4B5C6D7E8F /* RANavigationBarDemo-Bridging-Header.h */,
 				D1E59B566E9B458D95798FDD /* DemoDetailViewController.swift */,
+				E6D5C4B3A291807564534221 /* DemoStyleSlotsViewController.swift */,
+				B0C1D2E3F405162738495A6B /* DemoSystemInteractionsViewController.swift */,
+				D1E2F3A405162738495A6B7C /* DemoRAInteractionsViewController.swift */,
+				F2A3B405162738495A6B7C8D /* DemoScrollFadeViewController.swift */,
 				3E6D2F9D425C42BEACA8D016 /* Assets.xcassets */,
 				046042C941DD42B98FF696B1 /* Info.plist */,
 			);
@@ -170,9 +185,14 @@
 				B14CD71109024AEE8BBEC4C2 /* SceneDelegate.swift in Sources */,
 				B14CD71109024AEE8BBEC4C3 /* DemoRootViewController.swift in Sources */,
 				B2C3D4E5F60718293A4B5C6D /* DemoSystemCompareViewController.swift in Sources */,
+				A9B0C1D2E3F405162738495A /* DemoBarButtons.swift in Sources */,
 				D4E5F60718293A4B5C6D7E8F /* DemoChromeMetrics.swift in Sources */,
 				F2A3B4C5D60718293A4B5C6D /* DemoSystemMinimization.m in Sources */,
 				B14CD71109024AEE8BBEC4C4 /* DemoDetailViewController.swift in Sources */,
+				F7E8D9C0B1A2938475664738 /* DemoStyleSlotsViewController.swift in Sources */,
+				A0B1C2D3E4F5061728394A5B /* DemoSystemInteractionsViewController.swift in Sources */,
+				C1D2E3F405162738495A6B7C /* DemoRAInteractionsViewController.swift in Sources */,
+				E2F3A405162738495A6B7C8D /* DemoScrollFadeViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -9,7 +9,7 @@ UIKit navigation bar with configurable height, style, and optional Liquid Glass 
 iOS 13+. In Xcode: File → Add Package Dependencies → `https://github.com/rebornace/RANavigationBar.git`.
 
 ```swift
-.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.5")
+.package(url: "https://github.com/rebornace/RANavigationBar.git", from: "0.1.6")
 ```
 
 - Objective-C: link `RANavigationBar`, then `@import RANavigationBar;`
@@ -66,6 +66,20 @@ One page:
 CGFloat top = [self ra_navigationChromeHeight];
 ```
 
+Back history (proxy bar, iOS 14+): long-press the back control to jump to any prior screen in the stack; tap still pops one level. Vertical-rail handoff keeps the system back menu.
+
+Style slots (layout stays library-owned; fill background / title only):
+
+```objc
+// Conform to RANavigationBarSlotProviding, or set appearance.slotProvider.
+- (UIView *)ra_navigationBarBackgroundSlotViewForBar:(RANavigationProxyBar *)bar
+                                      viewController:(UIViewController *)viewController {
+    return self.gradientView; // framed by the library to bar bounds
+}
+// Prefer navigationItem.titleView / left/right items for most chrome.
+// Full takeover: return YES from -ra_ownsNavigationChrome.
+```
+
 Collapse on scroll (like the iOS 27 system bar). Off by default; the page's main scroll view drives it:
 
 ```objc
@@ -80,13 +94,35 @@ appearance.restoration = .atScrollEdge // .automatic
 minimization = .never // per page, inside a view controller
 ```
 
+Scroll fade (immersive → solid chrome). Off by default; independent of collapse. Button tints stay put:
+
+```objc
+self.ra_fadeStyle = RANavigationBarFadeStyleScrollFade; // SolidTitleFade / None
+self.ra_scrollFadeDistance = 120.0; // library drives alpha from the primary scroll view
+// or: self.ra_fadeAlpha = progress; // page-driven 0…1
+```
+
+```swift
+fadeStyle = .scrollFade          // clear → solid background + title
+scrollFadeDistance = 120         // library drives alpha from the primary scroll view
+// or: fadeStyle = .scrollFade; fadeAlpha = progress // page-driven
+```
+
+Swipe-hide bars (system `hidesBarsOnSwipe`). Works with the proxy bar and with vertical-rail handoff; hides the toolbar together:
+
+```swift
+navigationController?.hidesBarsOnSwipe = true
+toolbarItems = [/* … */]
+navigationController?.setToolbarHidden(false, animated: true)
+```
+
 ## Demo
 
 ```bash
 open Examples/RANavigationBarDemo/RANavigationBarDemo.xcodeproj
 ```
 
-Includes collapse controls, a system `UINavigationBar` compare scene, and live chrome metrics (useful on iPhone Duo side-status layouts).
+Root: Liquid Glass / height / collapse toggles, live chrome metrics, and a **Scroll Fade** row under Library demos. Bar buttons open System compare, System Interactions, RA Interactions, and Style Slots. On Duo Closed (`verticalBarEdge`), chrome hands off to the system side rail and returns to the proxy on horizontal layouts. See [Examples/RANavigationBarDemo/README.md](Examples/RANavigationBarDemo/README.md).
 
 [Changelog](CHANGELOG.md) · [Roadmap](Docs/ROADMAP.md)
 

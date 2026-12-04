@@ -111,23 +111,20 @@ void RANavigationBarChromeHorizontalInsets(UIWindow *window,
                                            CGFloat *trailingInset)
 {
     const CGFloat kDefault = 16.0;
-    // Published safe.right tracks island width. time|wifi often reports safe.right==0 while a
-    // capsule still covers the trailing edge — fallback ≈144 so trail≈160 matches system Push.
-    // Duo half/fully-open "portrait" windows are often 951×669 (w>h); system still uses safe+16
-    // (not +4), so trailing margin is always kDefault for side chrome.
-    const CGFloat kDuoUnreportedIsland = 144.0;
+    // Duo Open (669) measured vs UINavigationBar Liquid Glass (Collapse=Never):
+    //   leading platter/button minX ≈ 24; trailing shared platter maxX ≈ 519 → R ≈ 150.
+    // time|wifi often reports safe.right==0 while the island still covers the trail —
+    // fallback island 134 → trail 150 (not the older flat-chrome 144→160 guess).
+    const CGFloat kDuoUnreportedIsland = 134.0;
     if (RANavigationBarHasSideStatusChrome(window)) {
         CGFloat trailSafe = RANavigationBarSideStatusTrailingSafeInset(window);
-        CGFloat w = CGRectGetWidth(window.bounds);
-        CGFloat h = CGRectGetHeight(window.bounds);
-        // Leading still follows aspect; trailing always +16 to match UINavigationBar.
-        BOOL wideAspect = (w > 1.0 && h > 1.0 && w > h);
         BOOL unreported = (trailSafe < 40.0);
         if (unreported) {
             trailSafe = kDuoUnreportedIsland;
         }
         CGFloat duoTrailing = trailSafe + kDefault;
-        CGFloat duoLeading = wideAspect ? 24.0 : 36.0;
+        // System uses ≈24 on both portrait and wide Duo open postures (not 36).
+        const CGFloat duoLeading = 24.0;
         if (leadingInset) {
             *leadingInset = duoLeading;
         }
@@ -253,6 +250,29 @@ CGFloat RANavigationBarStatusBarHeight(void)
         }
     }
     return 20.0;
+}
+
+NSInteger RANavigationBarVerticalBarEdge(UITraitCollection *traits)
+{
+#if defined(__IPHONE_27_0) && (__IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_27_0)
+    if (!traits) {
+        return 0;
+    }
+    if (@available(iOS 27.0, *)) {
+        switch (traits.verticalBarEdge) {
+            case UIVerticalBarEdgeLeading:
+                return 1;
+            case UIVerticalBarEdgeTrailing:
+                return 2;
+            case UIVerticalBarEdgeUnspecified:
+            default:
+                return 0;
+        }
+    }
+#else
+    (void)traits;
+#endif
+    return 0;
 }
 
 UIColor *RANavigationBarTextColor(void)

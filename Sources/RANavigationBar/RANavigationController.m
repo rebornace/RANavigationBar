@@ -36,6 +36,8 @@ static const void *kRAApplyingChromeLayoutKey = &kRAApplyingChromeLayoutKey;
 static const void *kRATempInteractivePopDisabledKey = &kRATempInteractivePopDisabledKey;
 static const void *kRADidAttachPopTargetKey = &kRADidAttachPopTargetKey;
 static const void *kRALastChromeSafeRightKey = &kRALastChromeSafeRightKey;
+static const void *kRALastChromeLayoutSizeKey = &kRALastChromeLayoutSizeKey;
+static const void *kRALastChromeSafeInsetsKey = &kRALastChromeSafeInsetsKey;
 static const void *kRAHingeInstalledKey = &kRAHingeInstalledKey;
 
 @interface UIViewController (RANavigationBarInternal)
@@ -126,6 +128,13 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 @property (nonatomic, assign) BOOL ra_followsSharedAppearance;
 @property (nonatomic, assign) BOOL ra_suppressScrollOffsetCompensation;
 @property (nonatomic, assign) BOOL ra_minimizationLiveUpdate;
+@property (nonatomic, assign) BOOL ra_usingSystemVerticalBar;
+/// Scroll-collapse cleared opaque chrome while vertical rail is active (buttons stay).
+@property (nonatomic, assign) BOOL ra_systemVerticalBarChromeCollapsed;
+/// 0 expanded → 1 collapsed; drives title fade independently of chrome clarity.
+@property (nonatomic, assign) CGFloat ra_systemVerticalCollapseProgress;
+/// Latched by `hidesBarsOnSwipe` — proxy and/or system bar + toolbar stay hidden until restore.
+@property (nonatomic, assign) BOOL ra_swipeBarsHidden;
 @property (nonatomic, strong) RANavigationBarMinimizer *ra_minimizer;
 @property (nonatomic, strong) RANavigationPopGestureDelegateProxy *ra_popDelegateProxy;
 @property (nonatomic, weak) id<UINavigationControllerDelegate> ra_forwardingDelegate;
@@ -159,16 +168,274 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
         minimizer.applyLayout = ^(UIViewController *vc, BOOL commitSafeArea) {
             [weakSelf ra_applyMinimizedLayoutForViewController:vc commitSafeArea:commitSafeArea];
         };
+        minimizer.applySystemVerticalCollapse = ^(CGFloat progress, BOOL commit) {
+            [weakSelf ra_applySystemVerticalCollapseProgress:progress commit:commit];
+        };
+        minimizer.applyBarsHidden = ^(BOOL hidden, BOOL animated) {
+            [weakSelf ra_applySwipeBarsHidden:hidden animated:animated];
+        };
         _ra_minimizer = minimizer;
     }
     return _ra_minimizer;
 }
 
+- (void)setHidesBarsOnSwipe:(BOOL)hidesBarsOnSwipe
+{
+    BOOL previous = self.hidesBarsOnSwipe;
+    [super setHidesBarsOnSwipe:hidesBarsOnSwipe];
+    if (previous == hidesBarsOnSwipe) {
+        return;
+    }
+    if (!hidesBarsOnSwipe && self.ra_swipeBarsHidden) {
+        [self ra_applySwipeBarsHidden:NO animated:YES];
+    }
+    [self ra_refreshMinimizationForViewController:self.topViewController];
+}
+
+- (void)ra_applySwipeBarsHidden:(BOOL)hidden animated:(BOOL)animated
+{
+    self.ra_swipeBarsHidden = hidden;
+    UIViewController *top = self.topViewController;
+    void (^updates)(void) = ^{
+        if (self.ra_usingSystemVerticalBar) {
+            [super setNavigationBarHidden:hidden animated:NO];
+            self.navigationBar.alpha = hidden ? 0.0 : 1.0;
+            self.navigationBar.userInteractionEnabled = !hidden;
+        } else if (top) {
+            RANavigationProxyBar *bar = top.ra_navigationBar;
+            if (bar) {
+                bar.minimizedAmount = hidden ? bar.maxMinimizedAmount : 0.0;
+            }
+            [self ra_applyMinimizedLayoutForViewController:top commitSafeArea:YES];
+        }
+    };
+    if (animated) {
+        [UIView animateWithDuration:0.28
+                              delay:0
+                            options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
+                         animations:updates
+                         completion:nil];
+    } else {
+        updates();
+    }
+    [self setToolbarHidden:hidden animated:animated];
+}
+
+- (void)ra_applySystemVerticalCollapsedChrome:(BOOL)collapsed
+{
+    UINavigationBar *bar = self.navigationBar;
+    RANavigationBarAppearance *shared = [RANavigationBarAppearance sharedAppearance];
+    UIColor *tint = shared.tintColor ?: UIColor.labelColor;
+    BOOL glass = RANavigationLiquidGlassModeIsActive(self.ra_liquidGlassMode);
+    // System verticalBarEdge keeps side-rail buttons; only clear solid chrome on scroll.
+    UINavigationBarAppearance *appearance = nil;
+    if (!collapsed && !glass) {
+        UIColor *bg = shared.backgroundColor ?: UIColor.systemBackgroundColor;
+        appearance = [UINavigationBarAppearance ra_opaqueAppearanceWithBackgroundColor:bg
+                                                                              tintColor:tint
+                                                                            shadowColor:bg];
+        bar.barTintColor = nil;
+        bar.translucent = NO;
+        bar.backgroundColor = bg;
+        [UINavigationBarAppearance ra_setBackgroundImage:RANavigationBarImageWithColor(bg)
+                                         onNavigationBar:bar];
+        [bar setShadowImage:RANavigationBarImageWithColor(bg)];
+    } else if (glass) {
+        appearance = [UINavigationBarAppearance ra_liquidGlassAppearanceWithTintColor:tint];
+        bar.barTintColor = UIColor.clearColor;
+        bar.translucent = YES;
+        bar.backgroundColor = UIColor.clearColor;
+        [UINavigationBarAppearance ra_setBackgroundImage:RANavigationBarImageWithColor(UIColor.clearColor)
+                                         onNavigationBar:bar];
+        [bar setShadowImage:[UIImage new]];
+    } else {
+        // Fully clear — stamp a clear 1×1 image. nil images + translucent lets UIKit keep a frosted white slab.
+        appearance = [UINavigationBarAppearance ra_scrollFadeAppearanceWithAlpha:0.0
+                                                                       tintColor:tint
+                                                                      titleColor:tint];
+        bar.barTintColor = UIColor.clearColor;
+        bar.translucent = YES;
+        bar.backgroundColor = UIColor.clearColor;
+        [UINavigationBarAppearance ra_setBackgroundImage:RANavigationBarImageWithColor(UIColor.clearColor)
+                                         onNavigationBar:bar];
+        [bar setShadowImage:[UIImage new]];
+        UIScrollView *scroll = nil;
+        UIViewController *top = self.topViewController;
+        if (top.isViewLoaded) {
+            for (NSString *key in @[ @"tableView", @"collectionView", @"scrollView" ]) {
+                @try {
+                    id value = [top valueForKey:key];
+                    if ([value isKindOfClass:[UIScrollView class]]) {
+                        scroll = value;
+                        break;
+                    }
+                } @catch (__unused NSException *exception) {
+                }
+            }
+        }
+        [UINavigationBarAppearance ra_disableTopScrollEdgeFrostOnScrollView:scroll];
+        [UINavigationBarAppearance ra_disableTopScrollEdgeFrostInViewHierarchy:bar];
+        if (top.isViewLoaded) {
+            [UINavigationBarAppearance ra_disableTopScrollEdgeFrostInViewHierarchy:top.view];
+        }
+    }
+    bar.standardAppearance = appearance;
+    bar.scrollEdgeAppearance = appearance;
+    bar.compactAppearance = appearance;
+    if (@available(iOS 15.0, *)) {
+        bar.compactScrollEdgeAppearance = appearance;
+    }
+    [UINavigationBarAppearance ra_setChromeUnderlayColor:nil onNavigationBar:bar];
+    bar.tintColor = tint;
+    bar.alpha = 1.0;
+    bar.userInteractionEnabled = YES;
+    // Keep button glass tied to Liquid Glass mode only — flipping on collapse can drop rail platters.
+    [self ra_syncLiquidGlassOnBarButtonsEnabled:glass];
+    // Chrome reassignment resets title attrs — re-apply scroll-linked title fade.
+    [self ra_applySystemVerticalTitleAlpha:MAX(0.0, 1.0 - self.ra_systemVerticalCollapseProgress)];
+}
+
+- (void)ra_applySystemVerticalTitleAlpha:(CGFloat)titleAlpha
+{
+    if (!self.ra_usingSystemVerticalBar) {
+        return;
+    }
+    UINavigationBar *bar = self.navigationBar;
+    CGFloat clamped = MAX(0.0, MIN(1.0, titleAlpha));
+    RANavigationBarAppearance *shared = [RANavigationBarAppearance sharedAppearance];
+    UIColor *baseTitle = shared.titleColor ?: (shared.tintColor ?: UIColor.labelColor);
+    UIColor *titleColor = [baseTitle colorWithAlphaComponent:clamped];
+    NSDictionary *attrs = @{ NSForegroundColorAttributeName: titleColor };
+
+    UINavigationBarAppearance *appearance = [bar.standardAppearance copy] ?: [[UINavigationBarAppearance alloc] init];
+    appearance.titleTextAttributes = attrs;
+    bar.standardAppearance = appearance;
+    bar.scrollEdgeAppearance = appearance;
+    bar.compactAppearance = appearance;
+    if (@available(iOS 15.0, *)) {
+        bar.compactScrollEdgeAppearance = appearance;
+    }
+    [bar setTitleTextAttributes:attrs];
+    // Slide the title up with the finger so it tracks scroll like system minimization.
+    CGFloat lift = (1.0 - clamped) * 36.0;
+    [bar setTitleVerticalPositionAdjustment:-lift forBarMetrics:UIBarMetricsDefault];
+    if (@available(iOS 13.0, *)) {
+        [bar setTitleVerticalPositionAdjustment:-lift forBarMetrics:UIBarMetricsDefaultPrompt];
+    }
+
+    UIView *titleView = self.topViewController.navigationItem.titleView;
+    if (titleView) {
+        titleView.alpha = clamped;
+        titleView.transform = CGAffineTransformMakeTranslation(0.0, -lift);
+    }
+}
+
+- (void)ra_applySystemVerticalCollapseProgress:(CGFloat)progress commit:(BOOL)commit
+{
+    if (!self.ra_usingSystemVerticalBar) {
+        return;
+    }
+    self.ra_systemVerticalCollapseProgress = MAX(0.0, MIN(1.0, progress));
+    // Never hide / fade the whole bar — that removes side-rail buttons.
+    // Clear opaque chrome at threshold; title fades continuously with progress.
+    BOOL collapsed = self.ra_systemVerticalCollapseProgress >= (commit ? 0.5 : 0.45);
+    if (commit || collapsed != self.ra_systemVerticalBarChromeCollapsed) {
+        self.ra_systemVerticalBarChromeCollapsed = collapsed;
+        [self ra_applySystemVerticalCollapsedChrome:collapsed];
+    } else {
+        [self ra_applySystemVerticalTitleAlpha:MAX(0.0, 1.0 - self.ra_systemVerticalCollapseProgress)];
+    }
+}
+
+- (void)ra_applySystemNavigationBarMinimizationToViewController:(UIViewController *)viewController
+{
+    if (!viewController) {
+        return;
+    }
+#if defined(__IPHONE_27_0) && (__IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_27_0)
+    if (@available(iOS 27.0, *)) {
+        RANavigationBarMinimizationBehavior behavior = viewController.ra_minimizationBehavior;
+        if (behavior == RANavigationBarMinimizationBehaviorAutomatic) {
+            behavior = [RANavigationBarAppearance sharedAppearance].minimizationBehavior;
+        }
+        if (behavior == RANavigationBarMinimizationBehaviorAutomatic) {
+            behavior = RANavigationBarMinimizationBehaviorNever;
+        }
+        RANavigationBarMinimizationRestoration restoration = viewController.ra_minimizationRestoration;
+        if (restoration == RANavigationBarMinimizationRestorationAutomatic) {
+            restoration = [RANavigationBarAppearance sharedAppearance].minimizationRestoration;
+        }
+
+        UIBarMinimization *minimization = [viewController.navigationItem.navigationBarMinimization copy];
+        switch (behavior) {
+            case RANavigationBarMinimizationBehaviorOnScrollDown:
+                minimization.minimizationBehavior = UIBarMinimizationBehaviorOnScrollDown;
+                break;
+            case RANavigationBarMinimizationBehaviorOnScrollUp:
+                minimization.minimizationBehavior = UIBarMinimizationBehaviorOnScrollUp;
+                break;
+            case RANavigationBarMinimizationBehaviorNever:
+            case RANavigationBarMinimizationBehaviorAutomatic:
+            default:
+                minimization.minimizationBehavior = UIBarMinimizationBehaviorNever;
+                break;
+        }
+        switch (restoration) {
+            case RANavigationBarMinimizationRestorationAtScrollEdge:
+                minimization.restorationBehavior = UIBarMinimizationRestorationBehaviorAtScrollEdge;
+                break;
+            case RANavigationBarMinimizationRestorationAutomatic:
+            default:
+                minimization.restorationBehavior = UIBarMinimizationRestorationBehaviorAutomatic;
+                break;
+        }
+        // Shrink safe area with the bar so the white chrome band does not linger.
+        minimization.safeAreaAdjustment = UIBarMinimizationSafeAreaAdjustmentEnabled;
+        viewController.navigationItem.navigationBarMinimization = minimization;
+        return;
+    }
+#else
+    (void)viewController;
+#endif
+}
+
+- (void)ra_clearSystemNavigationBarMinimizationOnViewController:(UIViewController *)viewController
+{
+    if (!viewController) {
+        return;
+    }
+#if defined(__IPHONE_27_0) && (__IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_27_0)
+    if (@available(iOS 27.0, *)) {
+        UIBarMinimization *minimization = [viewController.navigationItem.navigationBarMinimization copy];
+        minimization.minimizationBehavior = UIBarMinimizationBehaviorNever;
+        minimization.safeAreaAdjustment = UIBarMinimizationSafeAreaAdjustmentAutomatic;
+        minimization.restorationBehavior = UIBarMinimizationRestorationBehaviorAutomatic;
+        viewController.navigationItem.navigationBarMinimization = minimization;
+    }
+#else
+    (void)viewController;
+#endif
+}
+
 - (void)ra_refreshMinimizationForViewController:(UIViewController *)viewController
 {
-    if (viewController && viewController == self.topViewController) {
-        [self.ra_minimizer attachToViewController:viewController];
+    if (!viewController || viewController != self.topViewController) {
+        return;
     }
+    if (self.ra_usingSystemVerticalBar) {
+        // Do not enable UIKit navigationBarMinimization here: on the handed-off system
+        // bar it collapses like a top bar and removes side-rail buttons. Clear opaque
+        // chrome ourselves; leave the rail buttons alone (system verticalBarEdge behavior).
+        [self ra_clearSystemNavigationBarMinimizationOnViewController:viewController];
+        [self.ra_minimizer attachToViewController:viewController];
+        return;
+    }
+    if (self.ra_systemVerticalBarChromeCollapsed) {
+        self.ra_systemVerticalBarChromeCollapsed = NO;
+    }
+    self.ra_systemVerticalCollapseProgress = 0.0;
+    [self ra_clearSystemNavigationBarMinimizationOnViewController:viewController];
+    [self.ra_minimizer attachToViewController:viewController];
 }
 
 /// Re-lays out a page whose bar just collapsed or restored. The scroll offset is left alone so
@@ -278,9 +545,20 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     if (!self.isViewLoaded) {
         return;
     }
+    [self ra_updateSystemVerticalBarPresentationIfNeeded];
+    if (self.ra_usingSystemVerticalBar) {
+        [self ra_applySystemVerticalBarChrome];
+        for (UIViewController *vc in self.viewControllers) {
+            [self ra_invalidateChromeLayoutCacheForViewController:vc];
+            [self ra_applySystemVerticalBarContentLayoutForViewController:vc];
+        }
+        [self ra_refreshMinimizationForViewController:self.topViewController];
+        return;
+    }
     for (UIViewController *vc in self.viewControllers) {
         NSUInteger idx = [self.viewControllers indexOfObject:vc];
         BOOL isRoot = (idx == 0);
+        [self ra_invalidateChromeLayoutCacheForViewController:vc];
         [self ra_prepareNavigationChromeForViewController:vc
                                                    isRoot:isRoot
                                               applyLayout:YES
@@ -288,6 +566,39 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                                            transitionSafe:NO];
     }
     [self ra_refreshMinimizationForViewController:self.topViewController];
+}
+
+- (void)ra_invalidateChromeLayoutCacheForViewController:(UIViewController *)vc
+{
+    if (!vc) {
+        return;
+    }
+    objc_setAssociatedObject(vc, kRALastChromeLayoutSizeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(vc, kRALastChromeSafeRightKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(vc, kRALastChromeSafeInsetsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (void)ra_refreshContentLayoutForCurrentChrome
+{
+    UIViewController *top = self.topViewController;
+    if (!top.isViewLoaded) {
+        return;
+    }
+    [self ra_updateSystemVerticalBarPresentationIfNeeded];
+    [self ra_invalidateChromeLayoutCacheForViewController:top];
+    if (self.ra_usingSystemVerticalBar) {
+        [self ra_applySystemVerticalBarContentLayoutForViewController:top];
+        [self ra_refreshMinimizationForViewController:top];
+        return;
+    }
+    NSUInteger index = [self.viewControllers indexOfObject:top];
+    BOOL isRoot = (index == 0) || (index == NSNotFound && self.viewControllers.count <= 1);
+    [self ra_prepareNavigationChromeForViewController:top
+                                               isRoot:isRoot
+                                          applyLayout:YES
+                                     allowScrollClamp:YES
+                                       transitionSafe:NO];
+    [self ra_refreshMinimizationForViewController:top];
 }
 
 - (BOOL)respondsToSelector:(SEL)aSelector
@@ -354,16 +665,9 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
         if (!top.isViewLoaded) {
             return;
         }
-        // Clear cached safe-right so didLayout / layoutInHost treat the island as changed.
-        objc_setAssociatedObject(top, kRALastChromeSafeRightKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        RANavigationProxyBar *bar = top.ra_navigationBar;
-        if (bar && !bar.hidden) {
-            [bar setNeedsLayout];
-            [bar ra_layoutInHostView:top.view];
-        }
-        [strongSelf ra_applyContentLayoutUnderBarForViewController:top
-                                                  allowScrollClamp:YES
-                                               allowLayoutIfNeeded:NO];
+        // Clear cached geometry so didLayout / layoutInHost treat the island as changed.
+        [strongSelf ra_invalidateChromeLayoutCacheForViewController:top];
+        [strongSelf ra_refreshContentLayoutForCurrentChrome];
     };
     id interaction = ((id (*)(id, SEL, id))objc_msgSend)([hingeClass alloc], initSel, handler);
     if ([interaction conformsToProtocol:@protocol(UIInteraction)]) {
@@ -374,17 +678,66 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
+    [self ra_updateSystemVerticalBarPresentationIfNeeded];
     [self ra_enforceSystemNavigationBarHidden];
     UIViewController *top = self.topViewController;
     if (top && !self.transitionCoordinator.isInteractive) {
-        [self ra_prepareNavigationChromeForViewController:top
-                                                   isRoot:(self.viewControllers.count <= 1)
-                                              applyLayout:YES
-                                         allowScrollClamp:YES
-                                           transitionSafe:NO];
+        if (self.ra_usingSystemVerticalBar) {
+            [self ra_applySystemVerticalBarContentLayoutForViewController:top];
+        } else {
+            [self ra_prepareNavigationChromeForViewController:top
+                                                       isRoot:(self.viewControllers.count <= 1)
+                                                  applyLayout:YES
+                                             allowScrollClamp:YES
+                                               transitionSafe:NO];
+        }
     }
     [self ra_installSingleFullscreenPopGestureIfNeeded];
     [self ra_updateInteractivePopGestures];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
+{
+    [super traitCollectionDidChange:previousTraitCollection];
+    [self ra_refreshContentLayoutForCurrentChrome];
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
+{
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    UIViewController *top = self.topViewController;
+    [self ra_invalidateChromeLayoutCacheForViewController:top];
+    __weak typeof(self) weakSelf = self;
+    [coordinator animateAlongsideTransition:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
+        [weakSelf ra_refreshContentLayoutForCurrentChrome];
+    } completion:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
+        // Safe-area / verticalBarEdge often settle after the size animation finishes.
+        [weakSelf ra_refreshContentLayoutForCurrentChrome];
+    }];
+}
+
+- (void)viewSafeAreaInsetsDidChange
+{
+    [super viewSafeAreaInsetsDidChange];
+    if (self.transitionCoordinator.isInteractive) {
+        return;
+    }
+    // Do not invalidate geometry caches here — clearing them every safe-area pass can loop.
+    [self ra_updateSystemVerticalBarPresentationIfNeeded];
+    UIViewController *top = self.topViewController;
+    if (!top.isViewLoaded) {
+        return;
+    }
+    if (self.ra_usingSystemVerticalBar) {
+        [self ra_applySystemVerticalBarContentLayoutForViewController:top];
+        [self ra_refreshMinimizationForViewController:top];
+    } else {
+        [self ra_applyContentLayoutUnderBarForViewController:top
+                                            allowScrollClamp:YES
+                                         allowLayoutIfNeeded:NO];
+        [self ra_refreshMinimizationForViewController:top];
+    }
 }
 
 #pragma mark - Public
@@ -449,6 +802,45 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     if (!vc || !vc.isViewLoaded || [vc ra_ownsNavigationChrome]) {
         return;
     }
+    [self ra_updateSystemVerticalBarPresentationIfNeeded];
+
+    CGSize boundsSize = vc.view.bounds.size;
+    NSValue *prior = objc_getAssociatedObject(vc, kRALastChromeLayoutSizeKey);
+    BOOL sizeChanged = !prior || !CGSizeEqualToSize(prior.CGSizeValue, boundsSize);
+    UIEdgeInsets safe = vc.view.safeAreaInsets;
+    NSValue *priorSafe = objc_getAssociatedObject(vc, kRALastChromeSafeInsetsKey);
+    BOOL safeChanged = !priorSafe || !UIEdgeInsetsEqualToEdgeInsets(priorSafe.UIEdgeInsetsValue, safe);
+    CGFloat safeRight = MAX(safe.right, vc.view.window.safeAreaInsets.right);
+    NSNumber *priorRight = objc_getAssociatedObject(vc, kRALastChromeSafeRightKey);
+    BOOL safeRightChanged = !priorRight || fabs(priorRight.doubleValue - safeRight) > 0.5;
+    if (sizeChanged) {
+        objc_setAssociatedObject(vc, kRALastChromeLayoutSizeKey, [NSValue valueWithCGSize:boundsSize], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!self.ra_usingSystemVerticalBar) {
+            [self ra_cancelHiddenSystemBarSafeAreaContributionIfNeeded];
+        }
+    }
+    if (safeChanged) {
+        objc_setAssociatedObject(vc, kRALastChromeSafeInsetsKey, [NSValue valueWithUIEdgeInsets:safe], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (safeRightChanged) {
+        objc_setAssociatedObject(vc, kRALastChromeSafeRightKey, @(safeRight), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    if (self.ra_usingSystemVerticalBar) {
+        if (self.transitionCoordinator.isInteractive || CGRectGetWidth(vc.view.bounds) < 1.0) {
+            return;
+        }
+        // Screen / fold changes while on the system rail still need content inset refresh —
+        // proxy-era Never + chrome clamp would otherwise keep the old height.
+        if (sizeChanged || safeChanged || safeRightChanged) {
+            [self ra_applySystemVerticalBarContentLayoutForViewController:vc];
+        }
+        [self ra_refreshMinimizationForViewController:vc];
+        return;
+    }
+
+    [vc ra_updateScrollFadeFromScrollViewIfNeeded];
+
     // Skip while the minimizer is writing insets; otherwise layout ↔ inset fights and can hang.
     if (self.ra_suppressScrollOffsetCompensation || self.ra_minimizationLiveUpdate) {
         RANavigationProxyBar *bar = vc.ra_navigationBar;
@@ -457,20 +849,6 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
         }
         return;
     }
-    static const void *kRALastChromeLayoutSizeKey = &kRALastChromeLayoutSizeKey;
-    CGSize boundsSize = vc.view.bounds.size;
-    NSValue *prior = objc_getAssociatedObject(vc, kRALastChromeLayoutSizeKey);
-    BOOL sizeChanged = !prior || !CGSizeEqualToSize(prior.CGSizeValue, boundsSize);
-    CGFloat safeRight = MAX(vc.view.safeAreaInsets.right, vc.view.window.safeAreaInsets.right);
-    NSNumber *priorRight = objc_getAssociatedObject(vc, kRALastChromeSafeRightKey);
-    BOOL safeChanged = !priorRight || fabs(priorRight.doubleValue - safeRight) > 0.5;
-    if (sizeChanged) {
-        objc_setAssociatedObject(vc, kRALastChromeLayoutSizeKey, [NSValue valueWithCGSize:boundsSize], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [self ra_cancelHiddenSystemBarSafeAreaContributionIfNeeded];
-    }
-    if (safeChanged) {
-        objc_setAssociatedObject(vc, kRALastChromeSafeRightKey, @(safeRight), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
     RANavigationProxyBar *bar = vc.ra_navigationBar;
     if (bar && !bar.hidden) {
         [bar ra_layoutInHostView:vc.view];
@@ -478,9 +856,9 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     if (self.transitionCoordinator.isInteractive || CGRectGetWidth(vc.view.bounds) < 1.0) {
         return;
     }
-    // Rotation / fold: re-pin when size OR trailing safe inset changes (Duo hinge postures
-    // often keep the same bounds while the side-status circle safe inset jumps).
-    if (sizeChanged || safeChanged) {
+    // Rotation / fold: re-pin when size OR safe insets change (Duo hinge postures often keep
+    // the same bounds while the side-status circle safe inset jumps).
+    if (sizeChanged || safeChanged || safeRightChanged) {
         [self ra_applyContentLayoutUnderBarForViewController:vc
                                             allowScrollClamp:YES
                                          allowLayoutIfNeeded:NO];
@@ -490,8 +868,282 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
 
 #pragma mark - System bar
 
+- (BOOL)ra_environmentWantsSystemVerticalBar
+{
+    if (RANavigationBarVerticalBarEdge(self.traitCollection) != 0) {
+        return YES;
+    }
+    UIViewController *top = self.topViewController;
+    if (top && RANavigationBarVerticalBarEdge(top.traitCollection) != 0) {
+        return YES;
+    }
+    if (@available(iOS 13.0, *)) {
+        UITraitCollection *windowTraits = self.view.window.windowScene.traitCollection;
+        if (RANavigationBarVerticalBarEdge(windowTraits) != 0) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (void)ra_updateSystemVerticalBarPresentationIfNeeded
+{
+    BOOL want = [self ra_environmentWantsSystemVerticalBar];
+    if (want == self.ra_usingSystemVerticalBar) {
+        if (want) {
+            // Avoid re-stamping expanded chrome every layout pass — that fights collapse.
+            [self ra_refreshMinimizationForViewController:self.topViewController];
+        }
+        return;
+    }
+    self.ra_usingSystemVerticalBar = want;
+    if (want) {
+        [self ra_beginSystemVerticalBarPresentation];
+    } else {
+        [self ra_endSystemVerticalBarPresentation];
+    }
+}
+
+- (void)ra_hideProxyBarsForSystemVerticalRail
+{
+    for (UIViewController *vc in self.viewControllers) {
+        RANavigationProxyBar *bar = vc.ra_navigationBar;
+        if (!bar) {
+            continue;
+        }
+        bar.hidden = YES;
+        if (bar.superview) {
+            [bar removeFromSuperview];
+        }
+        [self ra_applySystemVerticalBarContentLayoutForViewController:vc];
+    }
+}
+
+- (NSArray<UIScrollView *> *)ra_scrollViewsOfViewController:(UIViewController *)vc
+{
+    if (!vc.isViewLoaded) {
+        return @[];
+    }
+    NSMutableArray<UIScrollView *> *scrolls = [NSMutableArray array];
+    for (UIView *subview in vc.view.subviews) {
+        if ([subview isKindOfClass:[UIScrollView class]]) {
+            [scrolls addObject:(UIScrollView *)subview];
+        }
+    }
+    for (NSString *key in @[ @"tableView", @"collectionView", @"scrollView" ]) {
+        @try {
+            id value = [vc valueForKey:key];
+            if ([value isKindOfClass:[UIScrollView class]] && ![scrolls containsObject:value]) {
+                [scrolls addObject:value];
+            }
+        } @catch (__unused NSException *exception) {
+        }
+    }
+    return scrolls;
+}
+
+/// Undo proxy chrome clamps when the system vertical rail owns layout. Otherwise list
+/// content keeps Never + old top inset after Closed/Open or Glass style switches.
+- (void)ra_applySystemVerticalBarContentLayoutForViewController:(UIViewController *)vc
+{
+    if (!vc.isViewLoaded) {
+        return;
+    }
+    UIEdgeInsets insets = vc.additionalSafeAreaInsets;
+    BOOL changed = NO;
+    if (fabs(insets.top) > 0.5) {
+        insets.top = 0.0;
+        changed = YES;
+    }
+    if (fabs(insets.left) > 0.5) {
+        insets.left = 0.0;
+        changed = YES;
+    }
+    if (fabs(insets.right) > 0.5) {
+        insets.right = 0.0;
+        changed = YES;
+    }
+    if (fabs(insets.bottom) > 0.5) {
+        insets.bottom = 0.0;
+        changed = YES;
+    }
+    if (changed) {
+        vc.additionalSafeAreaInsets = insets;
+    }
+
+    [UIView performWithoutAnimation:^{
+        for (UIScrollView *scroll in [self ra_scrollViewsOfViewController:vc]) {
+            if (scroll.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever) {
+                scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
+            }
+            UIEdgeInsets inset = scroll.contentInset;
+            BOOL insetChanged = NO;
+            if (fabs(inset.top) > 0.5) {
+                inset.top = 0.0;
+                insetChanged = YES;
+            }
+            if (fabs(inset.left) > 0.5) {
+                inset.left = 0.0;
+                insetChanged = YES;
+            }
+            if (fabs(inset.right) > 0.5) {
+                inset.right = 0.0;
+                insetChanged = YES;
+            }
+            if (insetChanged) {
+                CGFloat oldAdjustedTop = scroll.adjustedContentInset.top;
+                scroll.contentInset = inset;
+                CGFloat delta = scroll.adjustedContentInset.top - oldAdjustedTop;
+                if (fabs(delta) > 0.5) {
+                    scroll.contentOffset = CGPointMake(0.0, scroll.contentOffset.y - delta);
+                }
+            }
+            UIEdgeInsets indicator = scroll.verticalScrollIndicatorInsets;
+            if (fabs(indicator.top) > 0.5 || fabs(indicator.left) > 0.5 || fabs(indicator.right) > 0.5) {
+                indicator.top = 0.0;
+                indicator.left = 0.0;
+                indicator.right = 0.0;
+                scroll.verticalScrollIndicatorInsets = indicator;
+            }
+            scroll.alwaysBounceHorizontal = NO;
+            if (fabs(scroll.contentOffset.x) > 0.5) {
+                scroll.contentOffset = CGPointMake(0.0, scroll.contentOffset.y);
+            }
+            [self ra_restoreScrollViewFullWidthIfNeeded:scroll onViewController:vc];
+        }
+        [vc.view setNeedsLayout];
+        [vc.view layoutIfNeeded];
+    }];
+}
+
+- (void)ra_syncLiquidGlassOnBarButtonsEnabled:(BOOL)enabled
+{
+    for (UIViewController *vc in self.viewControllers) {
+        NSMutableArray<UIBarButtonItem *> *items = [NSMutableArray array];
+        if (vc.navigationItem.leftBarButtonItem) {
+            [items addObject:vc.navigationItem.leftBarButtonItem];
+        }
+        if (vc.navigationItem.rightBarButtonItem) {
+            [items addObject:vc.navigationItem.rightBarButtonItem];
+        }
+        if (vc.navigationItem.leftBarButtonItems.count > 0) {
+            [items addObjectsFromArray:vc.navigationItem.leftBarButtonItems];
+        }
+        if (vc.navigationItem.rightBarButtonItems.count > 0) {
+            [items addObjectsFromArray:vc.navigationItem.rightBarButtonItems];
+        }
+        for (UIBarButtonItem *item in items) {
+            if (enabled) {
+                [item ra_enableLiquidGlassIfNeeded];
+            } else {
+                [item ra_disableLiquidGlassIfNeeded];
+            }
+        }
+    }
+}
+
+- (void)ra_applySystemVerticalBarChrome
+{
+    if (self.isViewLoaded) {
+        self.view.backgroundColor = UIColor.clearColor;
+    }
+    [self ra_applySystemVerticalCollapsedChrome:self.ra_systemVerticalBarChromeCollapsed];
+}
+
+- (void)ra_beginSystemVerticalBarPresentation
+{
+    [self ra_hideProxyBarsForSystemVerticalRail];
+    UIEdgeInsets navInsets = self.additionalSafeAreaInsets;
+    if (fabs(navInsets.top) > 0.5) {
+        navInsets.top = 0.0;
+        self.additionalSafeAreaInsets = navInsets;
+    }
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    for (UIViewController *vc in self.viewControllers) {
+        vc.fd_prefersNavigationBarHidden = NO;
+    }
+#endif
+    self.ra_systemVerticalBarChromeCollapsed = NO;
+    self.ra_systemVerticalCollapseProgress = 0.0;
+    [self ra_applySystemVerticalBarChrome];
+    [UIView performWithoutAnimation:^{
+        // Keep bars hidden if swipe-hide is latched (do not resurrect side-rail buttons).
+        [super setNavigationBarHidden:self.ra_swipeBarsHidden animated:NO];
+    }];
+    if (self.ra_swipeBarsHidden) {
+        self.navigationBar.alpha = 0.0;
+        self.navigationBar.userInteractionEnabled = NO;
+        [self setToolbarHidden:YES animated:NO];
+    }
+    // Do not call `[navigationBar setItems:animated:]` — UINavigationController owns the item stack.
+    UIViewController *top = self.topViewController;
+    for (UIViewController *vc in self.viewControllers) {
+        [self ra_invalidateChromeLayoutCacheForViewController:vc];
+        [self ra_applySystemVerticalBarContentLayoutForViewController:vc];
+    }
+    if (top.isViewLoaded) {
+        [top.view setNeedsLayout];
+    }
+    [self ra_refreshMinimizationForViewController:top];
+}
+
+- (void)ra_endSystemVerticalBarPresentation
+{
+#if RANAV_HAS_FD_FULLSCREEN_POP
+    for (UIViewController *vc in self.viewControllers) {
+        vc.fd_prefersNavigationBarHidden = YES;
+    }
+#endif
+    UIViewController *top = self.topViewController;
+    if (top) {
+        [self ra_clearSystemNavigationBarMinimizationOnViewController:top];
+    }
+    self.ra_systemVerticalBarChromeCollapsed = NO;
+    self.ra_systemVerticalCollapseProgress = 0.0;
+    [self.navigationBar setTitleVerticalPositionAdjustment:0 forBarMetrics:UIBarMetricsDefault];
+    if (top.navigationItem.titleView) {
+        top.navigationItem.titleView.alpha = 1.0;
+        top.navigationItem.titleView.transform = CGAffineTransformIdentity;
+    }
+    self.navigationBar.alpha = 1.0;
+    if (self.isViewLoaded) {
+        UIColor *bg = [RANavigationBarAppearance sharedAppearance].backgroundColor;
+        self.view.backgroundColor = bg ?: UIColor.whiteColor;
+    }
+    [self ra_enforceSystemNavigationBarHidden];
+    if (top && ![top ra_ownsNavigationChrome]) {
+        [self ra_invalidateChromeLayoutCacheForViewController:top];
+        NSUInteger index = [self.viewControllers indexOfObject:top];
+        BOOL isRoot = (index == 0) || (index == NSNotFound && self.viewControllers.count <= 1);
+        [self ra_prepareNavigationChromeForViewController:top
+                                                   isRoot:isRoot
+                                              applyLayout:YES
+                                         allowScrollClamp:YES
+                                           transitionSafe:NO];
+    }
+}
+
 - (void)ra_enforceSystemNavigationBarHidden
 {
+    if (self.ra_usingSystemVerticalBar) {
+        if (self.ra_swipeBarsHidden) {
+            if (!self.navigationBarHidden) {
+                [UIView performWithoutAnimation:^{
+                    [super setNavigationBarHidden:YES animated:NO];
+                }];
+            }
+            self.navigationBar.alpha = 0.0;
+            self.navigationBar.userInteractionEnabled = NO;
+            return;
+        }
+        [self ra_applySystemVerticalCollapsedChrome:self.ra_systemVerticalBarChromeCollapsed];
+        if (self.navigationBarHidden) {
+            [UIView performWithoutAnimation:^{
+                [super setNavigationBarHidden:NO animated:NO];
+            }];
+        }
+        return;
+    }
     [UINavigationBarAppearance ra_setChromeUnderlayColor:nil onNavigationBar:self.navigationBar];
     if (!self.navigationBarHidden) {
         [UIView performWithoutAnimation:^{
@@ -555,10 +1207,14 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     if (!viewController) {
         return;
     }
+    [self ra_updateSystemVerticalBarPresentationIfNeeded];
 #if RANAV_HAS_FD_FULLSCREEN_POP
-    viewController.fd_prefersNavigationBarHidden = YES;
+    viewController.fd_prefersNavigationBarHidden = !self.ra_usingSystemVerticalBar;
 #endif
     [self ra_enforceSystemNavigationBarHidden];
+    if (self.ra_usingSystemVerticalBar) {
+        return;
+    }
     if ([viewController ra_ownsNavigationChrome]) {
         [UIView performWithoutAnimation:^{
             (void)viewController.view;
@@ -617,6 +1273,7 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
       willShowViewController:(UIViewController *)viewController
                     animated:(BOOL)animated
 {
+    [self ra_updateSystemVerticalBarPresentationIfNeeded];
     [self ra_enforceSystemNavigationBarHidden];
 
     id<UIViewControllerTransitionCoordinator> coordinator = viewController.transitionCoordinator;
@@ -758,12 +1415,25 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
     if (!vc) {
         return;
     }
+    [self ra_updateSystemVerticalBarPresentationIfNeeded];
     if ([vc ra_ownsNavigationChrome]) {
         RANavigationProxyBar *existingBar = vc.ra_navigationBar;
         if (existingBar) {
             [existingBar ra_detachHostedTitleViewForOwnedChrome];
             existingBar.hidden = YES;
             [existingBar removeFromSuperview];
+        }
+        return;
+    }
+    if (self.ra_usingSystemVerticalBar) {
+        RANavigationProxyBar *existingBar = vc.ra_navigationBar;
+        if (existingBar) {
+            existingBar.hidden = YES;
+            [existingBar removeFromSuperview];
+        }
+        [self ra_applySystemVerticalBarChrome];
+        if (applyLayout) {
+            [self ra_applySystemVerticalBarContentLayoutForViewController:vc];
         }
         return;
     }
@@ -794,8 +1464,11 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                          backTarget:self
                          backAction:@selector(ra_proxyBackAction)
                      transitionSafe:transitionSafe];
+        [bar ra_setFadeStyle:vc.ra_fadeStyle];
+        [bar ra_setFadeAlpha:vc.ra_fadeAlpha];
         bar.hidden = NO;
         [CATransaction commit];
+        [vc ra_updateScrollFadeFromScrollViewIfNeeded];
     }];
 
     if (applyLayout && !self.transitionCoordinator.isInteractive) {
@@ -810,6 +1483,9 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                                    allowLayoutIfNeeded:(BOOL)allowLayoutIfNeeded
 {
     if (!vc || !vc.isViewLoaded || [vc ra_ownsNavigationChrome]) {
+        return;
+    }
+    if (self.ra_usingSystemVerticalBar) {
         return;
     }
     if ([objc_getAssociatedObject(vc, kRAApplyingChromeLayoutKey) boolValue]) {

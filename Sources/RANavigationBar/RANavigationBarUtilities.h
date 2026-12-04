@@ -39,11 +39,15 @@ FOUNDATION_EXPORT CGFloat RANavigationBarSideStatusTrailingSafeInset(UIWindow * 
 
 /// Leading/trailing padding for proxy-bar buttons.
 /// On Duo, trailing tracks live `safe.right + 16` when published; if side chrome is present but
-/// `safe.right` is 0 (time|wifi capsule), uses ~144+16 (≈ system Push trail). Trailing always
-/// safe+16 on side chrome (Duo open windows may be w>h but system still uses +16). Leading ≈36/24.
+/// `safe.right` is 0 (time|wifi capsule), uses ~134+16 (≈ measured system trail). Leading ≈24.
 FOUNDATION_EXPORT void RANavigationBarChromeHorizontalInsets(UIWindow * _Nullable window,
                                                              CGFloat *leadingInset,
                                                              CGFloat *trailingInset);
+
+/// Duo / iOS 27 vertical-bar edge from traits (`0` none, `1` leading, `2` trailing).
+/// Returns `0` on older SDKs / OS. Custom proxy chrome cannot become a system vertical rail —
+/// use this to hand layout back to `UINavigationBar` while the edge is active.
+FOUNDATION_EXPORT NSInteger RANavigationBarVerticalBarEdge(UITraitCollection * _Nullable traits);
 
 FOUNDATION_EXPORT UIColor *RANavigationBarTextColor(void);
 FOUNDATION_EXPORT UIImage *RANavigationBarImageWithColor(UIColor *color);

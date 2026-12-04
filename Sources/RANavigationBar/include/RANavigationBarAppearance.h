@@ -5,6 +5,7 @@
 
 #import <UIKit/UIKit.h>
 #import "RANavigationBarMode.h"
+#import "RANavigationBarSlotProviding.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -13,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Later changes update stacks that have not assigned their own geometry.
 /// Background, title, and tint always come from here, including stacks with a local geometry override.
 /// A view controller can still override the bar color with `-ra_navigationProxyBarBackgroundColor`.
+/// Optional `slotProvider` fills constrained background / title slots; layout stays library-owned.
 @interface RANavigationBarAppearance : NSObject
 
 + (instancetype)sharedAppearance;
@@ -31,6 +33,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Nil uses the system 17pt semibold font.
 @property (nonatomic, copy, nullable) UIFont *titleFont;
 @property (nonatomic, copy) UIColor *tintColor;
+
+/// Global fallback for constrained content slots when a page does not supply its own.
+/// Weak — the host owns the provider. Buttons remain on `UINavigationItem`.
+@property (nonatomic, weak, nullable) id<RANavigationBarSlotProviding> slotProvider;
 
 @end
 

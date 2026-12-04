@@ -49,6 +49,16 @@ typedef NS_ENUM(NSInteger, RANavigationBarMinimizationRestoration) {
     RANavigationBarMinimizationRestorationAtScrollEdge,
 };
 
+/// Scroll-driven chrome fade (immersive → solid). Independent of minimization/collapse.
+typedef NS_ENUM(NSInteger, RANavigationBarFadeStyle) {
+    /// Opaque chrome from `ra_navigationProxyBarBackgroundColor` / appearance (default).
+    RANavigationBarFadeStyleNone = 0,
+    /// Background clear→solid and title clear→opaque with `fadeAlpha`. Button tints stay put.
+    RANavigationBarFadeStyleScrollFade,
+    /// Solid background stays opaque; only the title fades with `fadeAlpha`.
+    RANavigationBarFadeStyleSolidTitleFade,
+};
+
 /// Resolves content-row height (excluding status bar) for a strategy.
 FOUNDATION_EXPORT CGFloat RANavigationContentRowHeight(RANavigationHeightStrategy strategy,
                                                        CGFloat customContentHeight,
