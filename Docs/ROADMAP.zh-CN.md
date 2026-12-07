@@ -43,7 +43,7 @@
 | 布局核心 | 库 | 高度、安全区、列表 clamp、收起、Duo 边距、`verticalBarEdge` 交接 |
 | 内容插槽 | App | 库布局容器内的背景 / 标题视图（`RANavigationBarSlotProviding`） |
 | 样式 token | App 默认 | 插槽为空时用 `RANavigationBarAppearance` 的颜色 / 字体 / Liquid Glass |
-| 逃生口 | 页面 | `ra_ownsNavigationChrome` 做沉浸 / 完全自绘顶栏 |
+| 逃生口 | 页面 | `ra_prefersImmersiveNavigationBar`（保留代理栏、内容铺顶）/ `ra_ownsNavigationChrome`（隐藏代理栏） |
 
 按钮继续走 `UINavigationItem`。插槽不得驱动栏高或安全区策略。
 
@@ -51,7 +51,7 @@
 
 - 代理栏 **返回长按历史** 菜单
 - **`hidesBarsOnSwipe`**（代理栏或竖向轨 + toolbar）
-- **滚动渐隐**（`ScrollFade` / `SolidTitleFade`）— 只改 chrome 透明度，不改按钮 tint
+- **滚动渐隐**（`ScrollFade` / `SolidTitleFade`）+ 可选 `WhiteOnClear` 图标
 
 **页面侧模式**（Demo 示范，不是库 API）：大标题 header→行内标题、栏下搜索、titleView 标题菜单、trailing 放不下时整组收进 … More。
 

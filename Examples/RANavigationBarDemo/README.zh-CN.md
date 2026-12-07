@@ -24,7 +24,7 @@ Scheme：**RANavigationBarDemo**。使用仓库根目录的本地包。
 4. **Collapse on scroll**：Never / Scroll down / Scroll up
 5. 控件下方有实时 **chrome 指标**（status / safe area / 栏高）
 6. **Library demos**（列表第一节）：
-   - **Scroll Fade** — 沉浸头图 → 实色顶栏（`fadeStyle` / `scrollFadeDistance`）
+   - **Scroll Fade** — 内容铺在透明栏下 → 实色（`prefersImmersive` / `fadeStyle` / `fadeIconStyle.whiteOnClear`）
 7. 彩色行 — 滚到栏下；点行 Push 详情
 
 ### 根页导航按钮

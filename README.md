@@ -62,7 +62,8 @@ One page:
 
 ```objc
 - (UIColor *)ra_navigationProxyBarBackgroundColor { return UIColor.clearColor; }
-- (BOOL)ra_ownsNavigationChrome { return YES; } // hide the bar; this page draws the top
+- (BOOL)ra_prefersImmersiveNavigationBar { return YES; } // keep proxy; content from y=0
+- (BOOL)ra_ownsNavigationChrome { return YES; }         // hide proxy; page draws the top
 CGFloat top = [self ra_navigationChromeHeight];
 ```
 
@@ -94,16 +95,20 @@ appearance.restoration = .atScrollEdge // .automatic
 minimization = .never // per page, inside a view controller
 ```
 
-Scroll fade (immersive → solid chrome). Off by default; independent of collapse. Button tints stay put:
+Scroll fade (immersive → solid chrome). Off by default; independent of collapse:
 
 ```objc
+- (BOOL)ra_prefersImmersiveNavigationBar { return YES; } // skip inset push; content under clear bar
 self.ra_fadeStyle = RANavigationBarFadeStyleScrollFade; // SolidTitleFade / None
+self.ra_fadeIconStyle = RANavigationBarFadeIconStyleWhiteOnClear; // opt-in; default Unchanged
 self.ra_scrollFadeDistance = 120.0; // library drives alpha from the primary scroll view
-// or: self.ra_fadeAlpha = progress; // page-driven 0…1
+// or: self.ra_fadeAlpha = progress; // page-driven 0…1 (unset fade styles start at 0)
 ```
 
 ```swift
+override func ra_prefersImmersiveNavigationBar() -> Bool { true }
 fadeStyle = .scrollFade          // clear → solid background + title
+fadeIconStyle = .whiteOnClear    // white icons on cover → original on solid
 scrollFadeDistance = 120         // library drives alpha from the primary scroll view
 // or: fadeStyle = .scrollFade; fadeAlpha = progress // page-driven
 ```

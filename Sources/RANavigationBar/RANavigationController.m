@@ -1464,8 +1464,11 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                          backTarget:self
                          backAction:@selector(ra_proxyBackAction)
                      transitionSafe:transitionSafe];
+        [bar ra_setFadeIconStyle:vc.ra_fadeIconStyle];
         [bar ra_setFadeStyle:vc.ra_fadeStyle];
         [bar ra_setFadeAlpha:vc.ra_fadeAlpha];
+        NSString *title = vc.navigationItem.title.length > 0 ? vc.navigationItem.title : vc.title;
+        [bar ra_syncTitleText:title];
         bar.hidden = NO;
         [CATransaction commit];
         [vc ra_updateScrollFadeFromScrollViewIfNeeded];
@@ -1482,7 +1485,8 @@ static BOOL RANavigationForwardsDelegateSelector(SEL selector)
                                       allowScrollClamp:(BOOL)allowScrollClamp
                                    allowLayoutIfNeeded:(BOOL)allowLayoutIfNeeded
 {
-    if (!vc || !vc.isViewLoaded || [vc ra_ownsNavigationChrome]) {
+    // Immersive cover pages keep the proxy bar but lay content from y=0 themselves.
+    if (!vc || !vc.isViewLoaded || [vc ra_ownsNavigationChrome] || [vc ra_prefersImmersiveNavigationBar]) {
         return;
     }
     if (self.ra_usingSystemVerticalBar) {

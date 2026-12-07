@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+### Added
+- Immersive cover layout: `ra_prefersImmersiveNavigationBar` keeps the proxy bar and skips library safe-area / scroll-inset / top-constraint push so content can start at `y = 0` (independent of `ra_ownsNavigationChrome`, which still hides the proxy)
+- Opt-in fade icons: `RANavigationBarFadeIconStyle` (`unchanged` / `whiteOnClear`) — ScrollFade clears use white template icons, solid chrome restores `AlwaysOriginal` (skipped under Liquid Glass). Demo Scroll Fade uses immersive + `whiteOnClear`
+- Same-frame `ra_syncTitleText:` while updating fade alpha
+
 ### Changed
 - Drop CocoaPods: remove `RANavigationBar.podspec` and CI `pod lib lint` (SPM only)
+- `ra_ownsNavigationChrome` default is `NO` (no longer mirrors immersive)
+- Unset `ra_fadeAlpha` starts at `0` for fade styles (`1` only for `None`)
 
 ## 0.1.6
 

@@ -43,7 +43,7 @@ Layout stays inside the library. Style/content customization uses **constrained 
 | Layout core | Library | Height, safe area, scroll clamp, collapse, Duo pads, `verticalBarEdge` handoff |
 | Content slots | App | Background / title views inside library-owned containers (`RANavigationBarSlotProviding`) |
 | Style tokens | App defaults | Colors / fonts / Liquid Glass via `RANavigationBarAppearance` when slots are empty |
-| Escape hatch | App page | `ra_ownsNavigationChrome` for immersive / fully custom tops |
+| Escape hatch | App page | `ra_prefersImmersiveNavigationBar` (keep proxy, content under chrome) / `ra_ownsNavigationChrome` (hide proxy) |
 
 Buttons stay on `UINavigationItem`. Slots must not drive bar height or safe-area policy.
 
@@ -51,7 +51,7 @@ Buttons stay on `UINavigationItem`. Slots must not drive bar height or safe-area
 
 - Proxy **back long-press history** menu
 - **`hidesBarsOnSwipe`** (proxy or vertical-rail bar + toolbar)
-- **Scroll fade** (`ScrollFade` / `SolidTitleFade`) — chrome opacity; button tints unchanged
+- **Scroll fade** (`ScrollFade` / `SolidTitleFade`) + opt-in `WhiteOnClear` icons
 
 **Page-owned** (demo as patterns, not library APIs): large title header → inline title, search under chrome, title menu via `titleView`, trailing overflow → … More (all-or-nothing).
 

@@ -34,6 +34,7 @@ static const void *kRAMinimizationRestorationKey = &kRAMinimizationRestorationKe
 static const void *kRAFadeStyleKey = &kRAFadeStyleKey;
 static const void *kRAFadeAlphaKey = &kRAFadeAlphaKey;
 static const void *kRAScrollFadeDistanceKey = &kRAScrollFadeDistanceKey;
+static const void *kRAFadeIconStyleKey = &kRAFadeIconStyleKey;
 
 static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 {
@@ -143,7 +144,10 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 - (CGFloat)ra_fadeAlpha
 {
     NSNumber *value = objc_getAssociatedObject(self, kRAFadeAlphaKey);
-    return value ? value.doubleValue : 1.0;
+    if (value) {
+        return value.doubleValue;
+    }
+    return (self.ra_fadeStyle == RANavigationBarFadeStyleNone) ? 1.0 : 0.0;
 }
 
 - (void)setRa_scrollFadeDistance:(CGFloat)distance
@@ -156,6 +160,18 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 {
     NSNumber *value = objc_getAssociatedObject(self, kRAScrollFadeDistanceKey);
     return value ? value.doubleValue : 0.0;
+}
+
+- (void)setRa_fadeIconStyle:(RANavigationBarFadeIconStyle)style
+{
+    objc_setAssociatedObject(self, kRAFadeIconStyleKey, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self ra_syncFadeToNavigationBar];
+}
+
+- (RANavigationBarFadeIconStyle)ra_fadeIconStyle
+{
+    NSNumber *value = objc_getAssociatedObject(self, kRAFadeIconStyleKey);
+    return value ? (RANavigationBarFadeIconStyle)value.integerValue : RANavigationBarFadeIconStyleUnchanged;
 }
 
 - (void)ra_fadeConfigurationDidChange
@@ -211,8 +227,11 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 {
     RANavigationProxyBar *bar = self.ra_navigationBar;
     if (bar) {
+        [bar ra_setFadeIconStyle:self.ra_fadeIconStyle];
         [bar ra_setFadeStyle:self.ra_fadeStyle];
         [bar ra_setFadeAlpha:self.ra_fadeAlpha];
+        NSString *title = self.navigationItem.title.length > 0 ? self.navigationItem.title : self.title;
+        [bar ra_syncTitleText:title];
     }
     [self ra_attachScrollFadeTrackingIfNeeded];
 }
@@ -255,7 +274,7 @@ static void RANavigationSwizzle(Class cls, SEL original, SEL swizzled)
 
 - (BOOL)ra_ownsNavigationChrome
 {
-    return [self ra_prefersImmersiveNavigationBar];
+    return NO;
 }
 
 - (CGFloat)ra_navigationChromeHeight

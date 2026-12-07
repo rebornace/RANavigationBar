@@ -24,7 +24,7 @@ Scheme: **RANavigationBarDemo**. Uses the local package at the repo root.
 4. **Collapse on scroll**: Never / Scroll down / Scroll up
 5. Live **chrome metrics** under the controls (status / safe area / bar height)
 6. **Library demos** (first table section):
-   - **Scroll Fade** — immersive header → solid chrome (`fadeStyle` / `scrollFadeDistance`)
+   - **Scroll Fade** — content under clear chrome → solid (`prefersImmersive` / `fadeStyle` / `fadeIconStyle.whiteOnClear`)
 7. Colorful rows — scroll under chrome; tap a row to push Detail
 
 ### Navigation bar buttons (root)

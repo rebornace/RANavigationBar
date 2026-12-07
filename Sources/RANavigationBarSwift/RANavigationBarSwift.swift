@@ -58,6 +58,17 @@ public enum RAFadeStyle: Int {
     }
 }
 
+public enum RAFadeIconStyle: Int {
+    /// Leave button images / tints alone while fading (default).
+    case unchanged = 0
+    /// Clear cover: white template icons; solid chrome: restore `AlwaysOriginal`.
+    case whiteOnClear = 1
+
+    public var objcValue: RANavigationBarFadeIconStyle {
+        RANavigationBarFadeIconStyle(rawValue: rawValue) ?? .unchanged
+    }
+}
+
 public var preferredSystemContentRowHeight: CGFloat {
     RANavigationPreferredSystemContentRowHeight()
 }
@@ -132,6 +143,12 @@ public extension UIViewController {
         set { ra_scrollFadeDistance = newValue }
     }
 
+    /// Icon treatment while fading. Prefer `.whiteOnClear` on cover / hero pages.
+    var fadeIconStyle: RAFadeIconStyle {
+        get { RAFadeIconStyle(rawValue: Int(ra_fadeIconStyle.rawValue)) ?? .unchanged }
+        set { ra_fadeIconStyle = newValue.objcValue }
+    }
+
     var interactivePopDisabled: Bool {
         get { ra_interactivePopDisabled }
         set { ra_interactivePopDisabled = newValue }
@@ -154,6 +171,14 @@ public extension RANavigationProxyBar {
 
     func setFadeAlpha(_ alpha: CGFloat) {
         ra_setFadeAlpha(alpha)
+    }
+
+    func setFadeIconStyle(_ style: RAFadeIconStyle) {
+        ra_setFadeIconStyle(style.objcValue)
+    }
+
+    func syncTitleText(_ title: String?) {
+        ra_syncTitleText(title)
     }
 
     func reloadContentSlots() {

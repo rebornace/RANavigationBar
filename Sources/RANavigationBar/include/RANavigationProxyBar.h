@@ -23,8 +23,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Immersive / scroll-fade mode. Default `RANavigationBarFadeStyleNone`.
 @property (nonatomic, assign, readonly) RANavigationBarFadeStyle fadeStyle;
-/// Fade progress 0…1 (0 = fully clear chrome for ScrollFade). Default 1.
+/// Fade progress 0…1 (0 = fully clear chrome for ScrollFade). Default 1 when style is `None`.
 @property (nonatomic, assign, readonly) CGFloat fadeAlpha;
+/// Icon treatment while fading. Default `Unchanged`.
+@property (nonatomic, assign, readonly) RANavigationBarFadeIconStyle fadeIconStyle;
 
 - (void)ra_layoutInHostView:(UIView *)hostView;
 - (void)ra_layoutInNavigationView:(UIView *)navView;
@@ -49,8 +51,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// Configure immersive / scroll-fade style (`None` / `ScrollFade` / `SolidTitleFade`).
 - (void)ra_setFadeStyle:(RANavigationBarFadeStyle)style;
 
-/// Update fade progress (0…1). O(1) paint of background + title; does not rebuild buttons or change icon tint.
+/// Update fade progress (0…1). O(1) paint of background + title (+ optional icon style).
 - (void)ra_setFadeAlpha:(CGFloat)alpha;
+
+/// Configure fade icon policy (`Unchanged` / `WhiteOnClear`).
+- (void)ra_setFadeIconStyle:(RANavigationBarFadeIconStyle)style;
+
+/// Same-frame title label sync when there is no hosted `titleView`.
+- (void)ra_syncTitleText:(nullable NSString *)title;
 
 /// Refresh constrained background / title slots from the bound view controller + appearance.
 - (void)ra_reloadContentSlots;

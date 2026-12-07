@@ -354,7 +354,7 @@ extension DemoRootViewController: UITableViewDataSource, UITableViewDelegate {
         switch RootRow.row(at: indexPath) {
         case .scrollFade:
             config.text = "Scroll Fade"
-            config.secondaryText = "Immersive header → solid chrome (fadeStyle / scrollFadeDistance)"
+            config.secondaryText = "Cover under clear bar → solid (immersive + whiteOnClear icons)"
             config.secondaryTextProperties.numberOfLines = 0
             cell.accessoryType = .disclosureIndicator
             cell.backgroundColor = .secondarySystemGroupedBackground

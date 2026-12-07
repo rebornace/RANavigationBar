@@ -53,10 +53,19 @@ typedef NS_ENUM(NSInteger, RANavigationBarMinimizationRestoration) {
 typedef NS_ENUM(NSInteger, RANavigationBarFadeStyle) {
     /// Opaque chrome from `ra_navigationProxyBarBackgroundColor` / appearance (default).
     RANavigationBarFadeStyleNone = 0,
-    /// Background clear→solid and title clear→opaque with `fadeAlpha`. Button tints stay put.
+    /// Background clear→solid and title clear→opaque with `fadeAlpha`.
     RANavigationBarFadeStyleScrollFade,
     /// Solid background stays opaque; only the title fades with `fadeAlpha`.
     RANavigationBarFadeStyleSolidTitleFade,
+};
+
+/// How fade styles treat bar-button icons. Default leaves tints alone (safe for Liquid Glass / template items).
+typedef NS_ENUM(NSInteger, RANavigationBarFadeIconStyle) {
+    /// Do not change button images or tints while fading (default).
+    RANavigationBarFadeIconStyleUnchanged = 0,
+    /// ScrollFade at ~0: white template icons; as the bar solidifies (and SolidTitleFade): restore `AlwaysOriginal`.
+    /// Skipped while Liquid Glass material is active on the proxy bar.
+    RANavigationBarFadeIconStyleWhiteOnClear,
 };
 
 /// Resolves content-row height (excluding status bar) for a strategy.

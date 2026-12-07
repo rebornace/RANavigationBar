@@ -62,7 +62,8 @@ nav.ra_customChromeContentHeight = 60.0;
 
 ```objc
 - (UIColor *)ra_navigationProxyBarBackgroundColor { return UIColor.clearColor; }
-- (BOOL)ra_ownsNavigationChrome { return YES; } // 隐藏导航栏，页面自己画顶部
+- (BOOL)ra_prefersImmersiveNavigationBar { return YES; } // 保留代理栏；内容从 y=0 铺顶
+- (BOOL)ra_ownsNavigationChrome { return YES; }         // 隐藏代理栏；页面自绘顶栏
 CGFloat top = [self ra_navigationChromeHeight];
 ```
 
@@ -94,16 +95,20 @@ appearance.restoration = .atScrollEdge // .automatic
 minimization = .never // 页面内单独设置
 ```
 
-滚动渐隐（沉浸 → 实色顶栏）。默认关闭，与滚动收起互不替代；按钮 tint 不随透明度改：
+滚动渐隐（沉浸 → 实色顶栏）。默认关闭，与滚动收起互不替代：
 
 ```objc
+- (BOOL)ra_prefersImmersiveNavigationBar { return YES; } // 不自动下推 inset；内容铺在透明栏下
 self.ra_fadeStyle = RANavigationBarFadeStyleScrollFade; // SolidTitleFade / None
+self.ra_fadeIconStyle = RANavigationBarFadeIconStyleWhiteOnClear; // 可选；默认 Unchanged
 self.ra_scrollFadeDistance = 120.0; // 由主滚动视图自动驱动 alpha
-// 或：self.ra_fadeAlpha = progress; // 页面自己算 0…1
+// 或：self.ra_fadeAlpha = progress; // 页面自己算 0…1（未设置时渐隐样式从 0 起）
 ```
 
 ```swift
+override func ra_prefersImmersiveNavigationBar() -> Bool { true }
 fadeStyle = .scrollFade          // 背景透明→实色，标题同步淡入
+fadeIconStyle = .whiteOnClear    // 封面白图标 → 实底资源原色
 scrollFadeDistance = 120         // 由主滚动视图自动驱动 alpha
 // 或：fadeStyle = .scrollFade; fadeAlpha = progress // 页面自己算进度
 ```

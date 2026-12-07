@@ -15,10 +15,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, readonly, nullable) RANavigationProxyBar *ra_navigationBar;
 
-/// Immersive / self-drawn top chrome. Default NO.
+/// Immersive cover page: keep the proxy bar, but skip library safe-area / scroll-inset / top-constraint push
+/// so content can start at `y = 0` under a clear chrome. Use with `ra_fadeStyle`. Default NO.
+/// Independent of `ra_ownsNavigationChrome`.
 - (BOOL)ra_prefersImmersiveNavigationBar;
 
-/// YES = page owns top chrome; proxy bar stays hidden. Default: same as immersive.
+/// YES = page fully owns top chrome; proxy bar stays hidden (reader, custom header, tab root). Default NO.
 - (BOOL)ra_ownsNavigationChrome;
 
 /// Resolved chrome height for layout (status + content row under current strategy).
@@ -32,11 +34,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Immersive / scroll-fade style for this page's proxy bar. Default `None`.
 @property (nonatomic, assign) RANavigationBarFadeStyle ra_fadeStyle;
-/// Fade progress 0…1. When `ra_scrollFadeDistance` &gt; 0 and style is `ScrollFade`, the library
-/// updates this from the page's primary scroll view; otherwise the page sets it.
+/// Fade progress 0…1. When unset: `1` for `None`, `0` for fade styles. When `ra_scrollFadeDistance` &gt; 0
+/// and style is `ScrollFade`, the library updates this from the page's primary scroll view.
 @property (nonatomic, assign) CGFloat ra_fadeAlpha;
 /// Distance in points over which ScrollFade goes 0→1 from the top. `0` (default) = page-driven only.
 @property (nonatomic, assign) CGFloat ra_scrollFadeDistance;
+/// Icon treatment while fading. Default `Unchanged`. Prefer `WhiteOnClear` on cover / hero pages.
+@property (nonatomic, assign) RANavigationBarFadeIconStyle ra_fadeIconStyle;
 
 /// Proxy bar background. Default white; return clearColor to show page background.
 - (UIColor *)ra_navigationProxyBarBackgroundColor;

@@ -40,6 +40,7 @@ static const CGFloat kRAProxyGlassIconInset = 7.0;
 static const void *kRAProxyTitlePlaceholderKey = &kRAProxyTitlePlaceholderKey;
 static const void *kRAProxyObservedItemBoxKey = &kRAProxyObservedItemBoxKey;
 static const void *kRAProxyGlassIconImageWidthKey = &kRAProxyGlassIconImageWidthKey;
+static const void *kRAProxyIconBaseImageKey = &kRAProxyIconBaseImageKey;
 
 @interface RANavigationProxyBarWeakBox : NSObject
 @property (nonatomic, weak) RANavigationProxyBar *bar;
@@ -57,6 +58,7 @@ static const void *kRAProxyGlassIconImageWidthKey = &kRAProxyGlassIconImageWidth
 @property (nonatomic, strong, nullable) UIColor *solidBackgroundColor;
 @property (nonatomic, assign, readwrite) RANavigationBarFadeStyle fadeStyle;
 @property (nonatomic, assign, readwrite) CGFloat fadeAlpha;
+@property (nonatomic, assign, readwrite) RANavigationBarFadeIconStyle fadeIconStyle;
 @property (nonatomic, strong) UIView *contentRow;
 @property (nonatomic, strong) UIView *leftContainer;
 @property (nonatomic, strong) UIView *rightContainer;
@@ -229,6 +231,10 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     }
     _fadeStyle = style;
     [self ra_refreshChromeMaterial];
+    if (style == RANavigationBarFadeStyleNone &&
+        self.fadeIconStyle == RANavigationBarFadeIconStyleWhiteOnClear) {
+        [self ra_updateFadeButtonIconsTransparent:NO];
+    }
 }
 
 - (void)ra_setFadeAlpha:(CGFloat)alpha
@@ -239,6 +245,32 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     }
     _fadeAlpha = clamped;
     [self ra_applyFadeAppearance];
+}
+
+- (void)ra_setFadeIconStyle:(RANavigationBarFadeIconStyle)style
+{
+    if (_fadeIconStyle == style) {
+        return;
+    }
+    _fadeIconStyle = style;
+    if (self.fadeStyle == RANavigationBarFadeStyleNone) {
+        if (style == RANavigationBarFadeIconStyleWhiteOnClear) {
+            [self ra_updateFadeButtonIconsTransparent:NO];
+        }
+        return;
+    }
+    [self ra_applyFadeAppearance];
+}
+
+- (void)ra_syncTitleText:(NSString *)title
+{
+    if (self.hostedTitleView && self.hostedTitleView.superview == self.contentRow) {
+        return;
+    }
+    NSString *resolved = title ?: @"";
+    if (![self.titleLabel.text isEqualToString:resolved]) {
+        self.titleLabel.text = resolved;
+    }
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -270,6 +302,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     _liquidGlassMode = RANavigationLiquidGlassModeDisabled;
     _fadeStyle = RANavigationBarFadeStyleNone;
     _fadeAlpha = 1.0;
+    _fadeIconStyle = RANavigationBarFadeIconStyleUnchanged;
     self.hidden = YES;
     self.backgroundColor = UIColor.clearColor;
     self.userInteractionEnabled = YES;
@@ -974,6 +1007,10 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     self.ra_lastAppliedItemFingerprint = fingerprint;
 
     [self ra_reloadContentSlots];
+    // Buttons were just rebuilt; re-apply fade paint + optional WhiteOnClear icons.
+    if (self.fadeStyle != RANavigationBarFadeStyleNone) {
+        [self ra_applyFadeAppearance];
+    }
     [self setNeedsLayout];
     [self layoutIfNeeded];
     [CATransaction commit];
@@ -1190,6 +1227,8 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
     icon.userInteractionEnabled = NO;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.tintColor = resolvedTint;
+    // Remember the source asset (pre-template) for WhiteOnClear fade icon flips.
+    [self ra_rememberBaseImage:image forIconView:icon];
 
     CGFloat iw = templateImage.size.width > 0.5 ? templateImage.size.width : 24.0;
     CGFloat ih = templateImage.size.height > 0.5 ? templateImage.size.height : 24.0;
@@ -1360,6 +1399,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
                 templateImage = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
             }
             [button setImage:templateImage forState:UIControlStateNormal];
+            [self ra_rememberBaseImage:image forButton:button];
         }
         if (title.length > 0) {
             [button setTitle:title forState:UIControlStateNormal];
@@ -1403,6 +1443,7 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
                     menuImage = [menuImage imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
                 }
                 [button setImage:menuImage forState:UIControlStateNormal];
+                [self ra_rememberBaseImage:image forButton:button];
                 for (UIView *sub in button.subviews) {
                     if ([sub isKindOfClass:[UIImageView class]] && sub != button.imageView) {
                         sub.hidden = YES;
@@ -1632,16 +1673,124 @@ static void RAProxySwizzleNavigationItemMethod(Class cls, SEL originalSelector, 
             [solid getRed:&r green:&g blue:&b alpha:NULL];
             self.backgroundView.backgroundColor = [UIColor colorWithRed:r green:g blue:b alpha:a];
             self.titleLabel.textColor = [titleFull colorWithAlphaComponent:a];
+            if (self.fadeIconStyle == RANavigationBarFadeIconStyleWhiteOnClear) {
+                [self ra_updateFadeButtonIconsTransparent:(a <= 0.001)];
+            }
             break;
         }
         case RANavigationBarFadeStyleSolidTitleFade: {
             self.backgroundView.backgroundColor = solid;
             self.titleLabel.textColor = [titleFull colorWithAlphaComponent:a];
+            if (self.fadeIconStyle == RANavigationBarFadeIconStyleWhiteOnClear) {
+                // Solid white chrome: restore asset original colors if ScrollFade had whitened them.
+                [self ra_updateFadeButtonIconsTransparent:NO];
+            }
             break;
         }
         case RANavigationBarFadeStyleNone:
         default:
             break;
+    }
+}
+
+- (void)ra_rememberBaseImage:(UIImage *)image forIconView:(UIImageView *)icon
+{
+    if (!icon || !image) {
+        return;
+    }
+    if (!objc_getAssociatedObject(icon, kRAProxyIconBaseImageKey)) {
+        objc_setAssociatedObject(icon, kRAProxyIconBaseImageKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+- (void)ra_rememberBaseImage:(UIImage *)image forButton:(UIButton *)button
+{
+    if (!button || !image) {
+        return;
+    }
+    if (!objc_getAssociatedObject(button, kRAProxyIconBaseImageKey)) {
+        objc_setAssociatedObject(button, kRAProxyIconBaseImageKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+- (void)ra_applyTransparentIconStyle:(BOOL)transparent toImageView:(UIImageView *)icon
+{
+    if (!icon) {
+        return;
+    }
+    UIImage *base = objc_getAssociatedObject(icon, kRAProxyIconBaseImageKey);
+    if (!base) {
+        base = icon.image;
+        [self ra_rememberBaseImage:base forIconView:icon];
+    }
+    if (!base) {
+        return;
+    }
+    if (transparent) {
+        icon.image = [base imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        icon.tintColor = UIColor.whiteColor;
+    } else {
+        icon.image = [base imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+        icon.tintColor = nil;
+    }
+}
+
+- (void)ra_applyTransparentIconStyle:(BOOL)transparent toButton:(UIButton *)button
+{
+    if (!button) {
+        return;
+    }
+    UIImage *current = [button imageForState:UIControlStateNormal];
+    UIImage *base = objc_getAssociatedObject(button, kRAProxyIconBaseImageKey);
+    if (!base) {
+        base = current;
+        [self ra_rememberBaseImage:base forButton:button];
+    }
+    if (!base) {
+        return;
+    }
+    if (transparent) {
+        [button setImage:[base imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
+        button.tintColor = UIColor.whiteColor;
+    } else {
+        [button setImage:[base imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
+        button.tintColor = nil;
+    }
+}
+
+- (void)ra_updateFadeButtonIconsTransparent:(BOOL)transparent
+{
+    if ([self ra_wantsLiquidGlassMaterial]) {
+        // Glass platters own tint / symbol rendering; don't fight them.
+        return;
+    }
+    NSMutableArray<UIView *> *all = [NSMutableArray arrayWithCapacity:self.leftButtonViews.count + self.rightButtonViews.count];
+    [all addObjectsFromArray:self.leftButtonViews];
+    [all addObjectsFromArray:self.rightButtonViews];
+    for (UIView *view in all) {
+        if (![view isKindOfClass:[UIButton class]]) {
+            continue;
+        }
+        UIButton *button = (UIButton *)view;
+        BOOL updatedIconSubview = NO;
+        for (UIView *sub in button.subviews) {
+            if (![sub isKindOfClass:[UIImageView class]]) {
+                continue;
+            }
+            UIImageView *icon = (UIImageView *)sub;
+            // Only pinned icon UIImageViews we remembered at build time; skip UIKit's internal imageView.
+            if (!objc_getAssociatedObject(icon, kRAProxyIconBaseImageKey) && icon == button.imageView) {
+                continue;
+            }
+            if (!icon.image && !objc_getAssociatedObject(icon, kRAProxyIconBaseImageKey)) {
+                continue;
+            }
+            updatedIconSubview = YES;
+            [self ra_applyTransparentIconStyle:transparent toImageView:icon];
+        }
+        if (!updatedIconSubview && button.currentImage != nil) {
+            [self ra_applyTransparentIconStyle:transparent toButton:button];
+        }
     }
 }
 
